@@ -128,6 +128,8 @@ for (const api of [fs, fs.promises]) {
     return manifest;
   };
   const complete = (id) => request(`/belabox-chunks/api/transfers/${id}/complete`, "POST", "{}");
+  const register = (manifest) => request("/belabox-chunks/api/transfers", "POST", JSON.stringify(manifest));
+  const put = (id, index, body) => request(`/belabox-chunks/api/transfers/${id}/chunks/${index}`, "PUT", body, "application/octet-stream");
   const transferPath = (id, ...parts) => path.join(dataRoot, "chunk-uploads", id, ...parts);
   const assertRetryable = async (id) => {
     await assert.rejects(readFile(transferPath(id, "assembled.tmp")), { code: "ENOENT" });
@@ -142,6 +144,8 @@ for (const api of [fs, fs.promises]) {
     behavior.set(id, "gate");
     const first = complete(id);
     await waitFor(() => received.has(id));
+    assert.equal((await register({ ...manifest, chunk_size_bytes: 512 * 1024 })).status, 409,
+      "a new chunk layout cannot replace an active assembly");
     const rest = [complete(id), complete(id)];
     assert.equal((await fetch(`${base}/healthz`, { signal: AbortSignal.timeout(500) })).status, 200);
     releaseStage();
@@ -178,12 +182,67 @@ for (const api of [fs, fs.promises]) {
     assert.equal((await complete(id)).status, 409);
     assert.equal(stageCalls.has(id), false);
     await assertRetryable(id);
-    await writeFile(target, pieces[1]);
+    assert.equal((await put(id, 1, Buffer.alloc(pieces[1].length, 3))).status, 400);
+    assert.deepEqual(await readFile(target), pieces[1].subarray(1), "unverified data cannot replace a damaged part");
+    assert.equal((await put(id, 1, pieces[1])).status, 200);
+    assert.deepEqual(await readFile(target), pieces[1]);
     assert.equal((await complete(id)).status, 202);
     await upload("wrong-file-hash", { file_sha256: "0".repeat(64) });
     assert.equal((await complete("wrong-file-hash")).status, 409);
     assert.equal(stageCalls.has("wrong-file-hash"), false);
     await assertRetryable("wrong-file-hash");
+  });
+
+  await context.test("repair rebuilds a missing parts directory and resumes the same photo with new chunk settings", async () => {
+    const id = "rechunk-transfer";
+    const original = await upload(id);
+    const manifestPath = transferPath(id, "manifest.json");
+    const initial = await readFile(manifestPath, "utf8");
+    for (const change of [{ journey_id: "different-journey" }, { file_sha256: "f".repeat(64) }, { filename: "other.jpg" }]) {
+      assert.equal((await register({ ...original, ...change })).status, 409);
+    }
+    assert.equal(await readFile(manifestPath, "utf8"), initial);
+    await rm(transferPath(id, "chunks"), { recursive: true });
+    assert.equal((await register(original)).status, 201);
+    assert.equal((await put(id, 0, pieces[0])).status, 200);
+    const joined = [Buffer.concat(pieces.slice(0, 2)), pieces[2]];
+    const revised = {
+      ...original, chunk_size_bytes: 512 * 1024, chunk_count: joined.length,
+      chunks: joined.map((part, index) => ({ index, size_bytes: part.length, sha256: digest(part) })),
+    };
+    assert.equal((await register(revised)).status, 201);
+    for (const [index, part] of joined.entries()) assert.equal((await put(id, index, part)).status, 200);
+    assert.equal((await complete(id)).status, 202);
+    assert.equal(received.get(id).sha256, original.file_sha256);
+    const receipt = await readFile(transferPath(id, "completed.json"), "utf8");
+    await upload(id);
+    assert.equal((await complete(id)).status, 202);
+    assert.equal(await readFile(transferPath(id, "completed.json"), "utf8"), receipt);
+    assert.equal(stageCalls.get(id), 1, "a repaired agent cannot deliver a second copy of a completed photo");
+    assert.equal((await register({ ...original, filename: "other.jpg" })).status, 409);
+  });
+
+  await context.test("repair never takes over another device's transfer or discards unreadable completion evidence", async () => {
+    const id = "preserve-conflict";
+    const original = await upload(id);
+    const file = transferPath(id, "manifest.json");
+    const other = JSON.stringify({ ...original, device_id: "other-device" });
+    await writeFile(file, other);
+    assert.equal((await register(original)).status, 409);
+    assert.equal(await readFile(file, "utf8"), other);
+    await writeFile(file, "{broken");
+    assert.equal((await register(original)).status, 409);
+    assert.equal(await readFile(file, "utf8"), "{broken");
+    await writeFile(file, JSON.stringify(original));
+    const receipt = transferPath(id, "completed.json");
+    await writeFile(receipt, "{broken");
+    assert.equal((await register(original)).status, 409);
+    assert.equal((await complete(id)).status, 409);
+    assert.equal(await readFile(receipt, "utf8"), "{broken");
+    await writeFile(receipt, JSON.stringify({ transfer_id: id, journey_id: "different-journey", staged_name: "other.jpg" }));
+    assert.equal((await complete(id)).status, 409);
+    assert.deepEqual(await readFile(transferPath(id, "chunks", "0.part")), pieces[0]);
+    assert.equal(stageCalls.has(id), false);
   });
 
   for (const mode of ["stall-request", "stall-body", "reject", "invalid-receipt"]) {

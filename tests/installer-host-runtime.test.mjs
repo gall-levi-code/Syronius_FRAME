@@ -46,6 +46,32 @@ test("host installer uses its explicit workspace for configuration, credentials 
   await assert.rejects(run("source-update", "--image-manifest", "invalid-release.json"), /Invalid FRAME release manifest/);
 });
 
+test("Hybrid preserves only chunk transfer conflicts when BELABOX is publicly enabled", async (t) => {
+  const { workspace, run } = await createRuntime(t);
+  const generated = () => readFile(path.join(workspace, "data", "state", "public-routes.yml"), "utf8");
+  await run("install", "--mode", "HYBRID", "--public-hostname", "frame.example.test", "--enable", "frame-belabox-manager");
+  const routes = await generated();
+  const block = (name) => routes.split(`\n    ${name}:\n`)[1]?.split(/\n {2,4}\S/)[0];
+  const transfers = block("frame-public-chunk-transfers");
+  assert.equal(transfers.match(/rule: "(.+)"/)[1],
+    "(Method(`POST`) || Method(`PUT`)) && (Path(`/belabox-chunks/api/transfers`) || PathPrefix(`/belabox-chunks/api/transfers/`))");
+  assert.match(transfers, /- public\n/);
+  assert.match(transfers, /- frame-public-chunk-errors\n +service: frame-edge/);
+  const priority = (section) => Number(section.match(/priority: (\d+)/)[1]);
+  assert.ok(priority(transfers) > priority(block("frame-public")));
+  const statuses = (name) => [...block(name).matchAll(/- "([\d-]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(statuses("frame-public-chunk-errors"), ["400-408", "410-599"]);
+  assert.deepEqual(statuses("frame-public-errors"), ["400-599"]);
+  assert.match(block("frame-public"), /- frame-public-errors\n/);
+  assert.match(block("frame-public-chunk-errors"), /query: "\/auth\/error\/\{status\}"/);
+  assert.doesNotMatch(routes, /Path\(`\/belabox`\)|\/belabox\/api/);
+
+  await run("install", "--disable", "frame-belabox-manager");
+  assert.doesNotMatch(await generated(), /belabox-chunks|frame-public-chunk/);
+  await run("install", "--mode", "LAN");
+  assert.doesNotMatch(await generated(), /belabox-chunks|frame-public-chunk/);
+});
+
 test("host installer uses absolute data paths directly and preserves an explicit container mount", async (t) => {
   const { workspace, run } = await createRuntime(t);
   const dataRoot = path.join(path.dirname(workspace), "external FRAME data");

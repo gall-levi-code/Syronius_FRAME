@@ -181,6 +181,26 @@ test("paired settings only show available features, with inline setup and no emp
   assert.match(offline, /id="show-ftp-password"/);
 });
 
+test("relay conflicts show a recovery path without exposing gateway markup or changing FTP errors", () => {
+  const { ui } = installer(inspection, [{ device_id: "studio", display_name: "Studio" }]);
+  const error = 'chunk upload HTTP 409: <!doctype html><html lang="en">internal-error-page';
+  const ftp = { state: "failed", file: "camera.jpg", transfer_mode: "chunked_https", queue_count: 2, last_error: error,
+    last_result: { status: "failed", file: "camera.jpg", at: new Date().toISOString(), error } };
+  ui.state.status.devices = [{ device_id: "studio", online: true, telemetry: { ftp_upload: ftp } }];
+  ui.state.status.ftp_connectors = [{ device_id: "studio", transfer_mode: "chunked_https", camera_username: "cam" }];
+  const panel = ui.renderDevicePanel("studio");
+  assert.match(panel, /Relay conflict/);
+  assert.match(panel, /Retry pending/);
+  assert.match(panel, /camera.jpg.*HTTP 409/);
+  assert.match(panel, /data-open-photo-repair>Review repair options/);
+  assert.match(panel, /data-open-photo-repair>Go to Photo Agent setup/);
+  assert.doesNotMatch(panel, /internal-error-page|doctype html/);
+  assert.equal(ui.transferErrorText("FTP connection refused"), "FTP connection refused");
+  const published = ui.transferResultNotice(ftp, { last_publish_file: "camera.jpg", last_publish_at: new Date().toISOString() });
+  assert.equal(published.state, "published");
+  assert.equal(published.relayConflict, false);
+});
+
 test("paired tabs and expandable settings keep readable labels alongside decorative icons", () => {
   const { ui } = installer(inspection, [{ device_id: "studio", display_name: "Studio" }]);
   ui.state.status.devices = [{

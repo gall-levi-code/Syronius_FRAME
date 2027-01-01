@@ -743,6 +743,9 @@ textarea { resize: vertical; }
   color: var(--text);
 }
 
+.transfer-result span { min-width: 0; overflow-wrap: anywhere; }
+.transfer-result button { flex-shrink: 0; }
+
 .status-card,
 .wizard-step {
   display: grid;

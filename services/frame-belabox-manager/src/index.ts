@@ -355,6 +355,7 @@ const proxyStreams = new Map<string, ProxyStream>();
 let pendingControlAuthentications = 0;
 const pendingControlAuthenticationsByIp = new Map<string, number>();
 const completingChunkTransfers = new Map<string, Promise<{ staged_name: string }>>();
+const writingChunks = new Map<string, number>();
 const relayCatalogSent = new Map<string, string>();
 const relayCatalogSending = new Set<string>();
 let currentRelayCatalog: RelayCatalog | null = null;
@@ -422,7 +423,15 @@ app.put("/belabox-chunks/api/transfers/:transferId/chunks/:index", express.raw({
   try {
     const manifest = loadChunkManifest(request.params.transferId);
     authorizeChunkUpload(request, manifest.device_id);
-    await saveChunk(request.params.transferId, request.params.index, request.body, manifest);
+    const id = manifest.transfer_id;
+    writingChunks.set(id, (writingChunks.get(id) ?? 0) + 1);
+    try {
+      await saveChunk(id, request.params.index, request.body, manifest);
+    } finally {
+      const remaining = (writingChunks.get(id) ?? 1) - 1;
+      if (remaining) writingChunks.set(id, remaining);
+      else writingChunks.delete(id);
+    }
     response.json({ accepted: true, transfer_id: manifest.transfer_id, journey_id: manifest.journey_id, index: Number(request.params.index) });
   } catch (error) {
     next(error);
@@ -3066,27 +3075,52 @@ function authorizeChunkUpload(request: express.Request, deviceId: string): void 
 function saveChunkManifest(manifest: ChunkManifest): void {
   const directory = chunkTransferDir(manifest.transfer_id);
   const file = path.join(directory, "manifest.json");
+  const completed = loadChunkReceipt(manifest);
   if (existsSync(file)) {
-    const existing = JSON.parse(readFileSync(file, "utf8")) as ChunkManifest;
-    if (chunkManifestFingerprint(existing) !== chunkManifestFingerprint(manifest)) {
-      throw new RequestError(409, "transfer_id is already assigned to a different chunk manifest.");
+    const existing = loadChunkManifest(manifest.transfer_id);
+    // A retry (including the first one after Photo Agent repair) can use a
+    // different chunk size. The immutable photo identity must still match.
+    if (existing.device_id !== manifest.device_id || existing.journey_id !== manifest.journey_id ||
+        existing.filename !== manifest.filename || existing.size_bytes !== manifest.size_bytes ||
+        existing.file_sha256 !== manifest.file_sha256) {
+      throw new RequestError(409, "Transfer ID belongs to a different photo. The existing transfer was preserved.");
     }
-    return;
+    if (completed) return;
+    mkdirSync(path.join(directory, "chunks"), { recursive: true });
+    if (Array.isArray(existing.chunks) && existing.chunks.every(chunk => chunk && typeof chunk === "object") &&
+        chunkManifestFingerprint(existing) === chunkManifestFingerprint(manifest)) return;
+    if (completingChunkTransfers.has(manifest.transfer_id) || writingChunks.has(manifest.transfer_id)) {
+      throw new RequestError(409, "Transfer is still active. Retry after the current upload finishes.");
+    }
+    // Keep the parts in place. Each replay verifies or atomically replaces
+    // only its own part. Final assembly verifies the whole photo again.
+  } else if (completed) {
+    throw new RequestError(409, "Completed transfer is missing its manifest. The receipt was preserved.");
+  } else {
+    mkdirSync(path.join(directory, "chunks"), { recursive: true });
   }
-  mkdirSync(path.join(directory, "chunks"), { recursive: true });
   writeJsonAtomic(file, manifest);
+}
+
+function readChunkRecord<T extends { transfer_id: string }>(file: string, transferId: string): T {
+  const raw = readFileSync(file, "utf8");
+  try {
+    const record = JSON.parse(raw) as T;
+    if (record?.transfer_id === transferId) return record;
+  } catch { /* Keep damaged metadata for recovery instead of claiming the photo. */ }
+  throw new RequestError(409, "FRAME could not verify the stored transfer record. The queued photo was preserved.");
 }
 
 function loadChunkManifest(transferId: string): ChunkManifest {
   const safeId = safeTransferId(transferId);
   const file = path.join(chunkTransferDir(safeId), "manifest.json");
   if (!existsSync(file)) throw new RequestError(404, "Chunk transfer was not found.");
-  const manifest = JSON.parse(readFileSync(file, "utf8")) as ChunkManifest;
+  const manifest = readChunkRecord<ChunkManifest>(file, safeId);
   return { ...manifest, journey_id: manifest.journey_id || fallbackJourneyId(manifest.transfer_id) };
 }
 
 async function saveChunk(transferId: string, indexValue: string, body: unknown, manifest: ChunkManifest): Promise<void> {
-  if (loadChunkReceipt(transferId)) {
+  if (loadChunkReceipt(manifest)) {
     await cleanupCompletedChunkPayload(transferId);
     return;
   }
@@ -3099,15 +3133,14 @@ async function saveChunk(transferId: string, indexValue: string, body: unknown, 
   const target = path.join(chunkTransferDir(transferId), "chunks", `${index}.part`);
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
-    if (existsSync(target)) {
-      if (await storedChunkMatches(target, expected)) return;
-      throw new RequestError(409, "Chunk index is already stored with different content.");
-    }
+    // Only bytes matching both the manifest size and SHA-256 reach here.
+    // A bad part on disk must not permanently reject a good retransmission.
+    if (existsSync(target) && await storedChunkMatches(target, expected)) return;
     await writeFile(temporary, body, { mode: 0o600 });
     await rename(temporary, target);
-    if (loadChunkReceipt(transferId)) await cleanupCompletedChunkPayload(transferId);
+    if (loadChunkReceipt(manifest)) await cleanupCompletedChunkPayload(transferId);
   } catch (error) {
-    if (loadChunkReceipt(transferId)) {
+    if (loadChunkReceipt(manifest)) {
       await cleanupCompletedChunkPayload(transferId);
       return;
     }
@@ -3143,7 +3176,7 @@ function completeChunkTransfer(manifest: ChunkManifest): Promise<{ staged_name: 
 }
 
 async function completeChunkTransferOnce(manifest: ChunkManifest): Promise<{ staged_name: string }> {
-  const existing = loadChunkReceipt(manifest.transfer_id);
+  const existing = loadChunkReceipt(manifest);
   if (existing) {
     await cleanupCompletedChunkPayload(manifest.transfer_id);
     return { staged_name: existing.staged_name };
@@ -3241,9 +3274,14 @@ async function cleanupCompletedChunkPayload(transferId: string): Promise<void> {
   await rm(path.join(directory, "assembled.tmp"), { force: true });
 }
 
-function loadChunkReceipt(transferId: string): ChunkCompletionReceipt | null {
+function loadChunkReceipt(manifest: ChunkManifest): ChunkCompletionReceipt | null {
+  const transferId = manifest.transfer_id;
   const file = path.join(chunkTransferDir(transferId), "completed.json");
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as ChunkCompletionReceipt : null;
+  if (!existsSync(file)) return null;
+  const receipt = readChunkRecord<ChunkCompletionReceipt>(file, transferId);
+  if (receipt.journey_id !== manifest.journey_id) throw new RequestError(409, "Completion receipt does not match this photo.");
+  if (!stringValue(receipt.staged_name)) throw new RequestError(409, "FRAME could not verify the completion receipt.");
+  return receipt;
 }
 
 function chunkManifestFingerprint(manifest: ChunkManifest): string {

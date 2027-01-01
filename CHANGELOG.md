@@ -6,6 +6,9 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## Unreleased
 
+- Fixed stuck BELABOX Chunked Relay transfers. FRAME can recover damaged chunks and resume after
+  a chunk size change. Repair Photo Agent installs an uploader that keeps unconfirmed photos for
+  retry while allowing later photos to transfer.
 - Fixed Hybrid startup after a Cloudflare tunnel token was saved or restored with owner-only
   permissions. FRAME now checks that the tunnel can read the mounted file before replacing containers.
 - Added the FRAME stack version to sign-in, Portal, and operator tool footers. Release builds

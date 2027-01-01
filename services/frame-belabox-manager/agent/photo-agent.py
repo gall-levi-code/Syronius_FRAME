@@ -82,6 +82,58 @@ def env_int(name, fallback, minimum, maximum):
 
 
 PREPROCESS_AHEAD = env_int("FRAME_PHOTO_PREPROCESS_AHEAD", 2, 1, 3)
+MAX_RELAY_REPLY = 8192
+
+
+class UnconfirmedRelay(RuntimeError):
+    """The relay did not acknowledge this upload. Keep the photo for a later retry."""
+
+
+class RelayConflict(UnconfirmedRelay):
+    """HTTP 409 can originate from FRAME or an intermediary."""
+
+
+class RelayRetries:
+    """Only keep retry timing in memory. The on-disk spool remains authoritative."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.pending = {}
+        self.next_retry = 0
+        self.last_was_retry = False
+
+    def defer(self, path, result):
+        with self.lock:
+            # Returning conflicts go to the back, even if all files conflict.
+            self.pending.pop(path, None)
+            self.pending[path] = (time.monotonic() + max(30, RETRY_SECONDS), result)
+
+    def active_count(self, processed):
+        with self.lock:
+            return sum(path not in self.pending for path in processed)
+
+    def select(self, processed, relay):
+        with self.lock:
+            if not relay:
+                self.pending.clear()
+            for missing in self.pending.keys() - set(processed):
+                del self.pending[missing]
+            fresh = next((path for path in processed if path not in self.pending), None)
+            if not self.pending:
+                return fresh, None
+            oldest = next(iter(self.pending))
+            due, result = self.pending[oldest]
+            now = time.monotonic()
+            # Rate-limit the entire retry queue, and alternate with fresh work.
+            if now >= max(due, self.next_retry) and (not fresh or not self.last_was_retry):
+                self.next_retry = now + RETRY_SECONDS
+                self.last_was_retry = True
+                return oldest, None
+            self.last_was_retry = False
+            return fresh, None if fresh else (oldest, result)
+
+
+relay_retries = RelayRetries()
 
 last_completed_at = None
 last_error = None
@@ -427,7 +479,7 @@ def prepare_preprocessed_upload(path, settings):
 def fill_processed_queue():
     global last_error
     processed = list_images(PROCESSED_DIR)
-    slots = PREPROCESS_AHEAD - len(processed)
+    slots = PREPROCESS_AHEAD - relay_retries.active_count(processed)
     if slots <= 0:
         set_preprocess_state(status_text=f"{len(processed)} upload-ready")
         return
@@ -818,7 +870,8 @@ def upload_chunked(path, prepared=False):
             egress_lanes=lane_status(lanes),
         )
         manifest = build_manifest(upload_path, transfer_id, chunk_size, display_name, journey_id)
-        request_json_with_lanes(upload_url, "POST", manifest, lanes)
+        reply = request_json_with_lanes(upload_url, "POST", manifest, lanes)
+        check_relay_ack(reply, manifest, "manifest")
         sent_by_chunk = {}
         progress_lock = threading.Lock()
         limiter = RateLimiter(upload_kbps)
@@ -847,12 +900,13 @@ def upload_chunked(path, prepared=False):
             egress_lane_count=len(lanes),
             egress_lanes=lane_status(lanes),
         )
-        request_json_with_lanes(
+        reply = request_json_with_lanes(
             f"{upload_url.rstrip('/')}/{transfer_id}/complete",
             "POST",
             {"device_id": manifest["device_id"]},
             live_lanes(),
         )
+        check_relay_ack(reply, manifest, "completion")
         sent = total
         last_completed_at = iso_now()
         last_error = None
@@ -869,8 +923,12 @@ def upload_chunked(path, prepared=False):
             "transfer_id": transfer_id,
             "journey_id": journey_id,
         }
-        mark("failed", "Retrying", last_error=last_error)
-        time.sleep(RETRY_SECONDS)
+        if isinstance(error, UnconfirmedRelay):
+            relay_retries.defer(path, last_result)
+            mark("failed", "Saved for retry", last_error=last_error)
+        else:
+            mark("failed", "Retrying", last_error=last_error)
+            time.sleep(RETRY_SECONDS)
     finally:
         if cleanup_path and cleanup_path != path:
             cleanup_path.unlink(missing_ok=True)
@@ -917,6 +975,51 @@ def chunk_offset(chunk, chunk_size):
     return int(chunk["index"]) * chunk_size
 
 
+def relay_json(body):
+    try:
+        parsed = json.loads(body)
+        if isinstance(parsed, dict):
+            return parsed
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return {}
+
+
+def check_relay_ack(body, manifest, phase, index=None):
+    reply = relay_json(body)
+    if (reply.get("accepted") is not True
+            or reply.get("transfer_id") != manifest["transfer_id"]
+            or ("journey_id" in reply and reply["journey_id"] != manifest["journey_id"])
+            or (index is not None and (type(reply.get("index")) is not int or reply["index"] != index))):
+        raise UnconfirmedRelay(f"FRAME did not confirm the {phase}. Photo kept for retry.")
+
+
+def relay_http_error(status, body=b""):
+    # A proxy may substitute HTML, and server text can include private details.
+    # Only translate known FRAME replies. Never copy a raw response into telemetry.
+    if status == 409:
+        message = relay_json(body).get("error")
+        reason = "Relay conflict. Photo kept for retry."
+        if message in ("Transfer ID belongs to a different photo. The existing transfer was preserved.",
+                       "Completion receipt does not match this photo."):
+            reason = "Photo identity mismatch. Keep the queued file and check FRAME's transfer record."
+        elif message in ("FRAME could not verify the stored transfer record. The queued photo was preserved.",
+                         "FRAME could not verify the completion receipt.",
+                         "Completed transfer is missing its manifest. The receipt was preserved."):
+            reason = "Check the transfer record on the FRAME server. The queued photo is safe."
+        elif message == "Transfer is still active. Retry after the current upload finishes.":
+            reason = "Transfer still active. Retrying later."
+        elif message == "transfer_id is already assigned to a different chunk manifest.":
+            reason = "The saved transfer has a different manifest."
+        elif message == "Chunk index is already stored with different content.":
+            reason = "A saved chunk does not match this photo."
+        elif message == "Assembled file failed verification." or (
+                isinstance(message, str) and re.fullmatch(r"Chunk [0-9]+ (is missing|failed verification)\.", message)):
+            reason = "The saved photo is incomplete or failed verification."
+        return RelayConflict(f"chunk upload HTTP 409: {reason}")
+    return RuntimeError(f"chunk upload HTTP {status}")
+
+
 def upload_one_chunk(upload_url, upload_path, transfer_id, manifest, chunk, rate_limiter, progress, lane=None):
     with upload_path.open("rb") as handle:
         handle.seek(chunk_offset(chunk, manifest["chunk_size_bytes"]))
@@ -925,7 +1028,7 @@ def upload_one_chunk(upload_url, upload_path, transfer_id, manifest, chunk, rate
         raise RuntimeError(f"chunk {chunk['index']} expected {chunk['size_bytes']} bytes, read {len(body)}")
     put_url = f"{upload_url.rstrip('/')}/{transfer_id}/chunks/{chunk['index']}"
     progress(chunk["index"], 0, lane)
-    request_bytes(
+    reply = request_bytes(
         put_url,
         "PUT",
         body,
@@ -933,6 +1036,7 @@ def upload_one_chunk(upload_url, upload_path, transfer_id, manifest, chunk, rate
         rate_limiter=rate_limiter,
         lane=lane,
     )
+    check_relay_ack(reply, manifest, "chunk", chunk["index"])
     progress(chunk["index"], len(body), lane)
 
 
@@ -957,6 +1061,8 @@ def upload_one_chunk_with_retry(upload_url, upload_path, transfer_id, manifest, 
     for lane in candidates:
         try:
             return upload_one_chunk(upload_url, upload_path, transfer_id, manifest, chunk, rate_limiter, progress, lane)
+        except UnconfirmedRelay:
+            raise
         except Exception as error:
             last_error = error
     refreshed = lane_candidates(lanes_provider(), chunk["index"])
@@ -966,6 +1072,8 @@ def upload_one_chunk_with_retry(upload_url, upload_path, transfer_id, manifest, 
             continue
         try:
             return upload_one_chunk(upload_url, upload_path, transfer_id, manifest, chunk, rate_limiter, progress, lane)
+        except UnconfirmedRelay:
+            raise
         except Exception as error:
             last_error = error
     raise last_error or RuntimeError(f"chunk {chunk['index']} failed")
@@ -989,6 +1097,8 @@ def request_json_with_lanes(url, method, payload, lanes):
     for lane in list(lanes) + [None]:
         try:
             return request_json(url, method, payload, lane)
+        except UnconfirmedRelay:
+            raise
         except Exception as error:
             last_error = error
     raise last_error or RuntimeError("FRAME request failed")
@@ -1007,8 +1117,7 @@ def request_bytes(url, method, body, content_type="application/octet-stream", pr
         with urllib.request.urlopen(request, timeout=60) as response:
             return response.read()
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", "replace")[:120]
-        raise RuntimeError(f"chunk upload HTTP {error.code}: {detail}") from error
+        raise relay_http_error(error.code, error.read(MAX_RELAY_REPLY)) from error
 
 
 def request_stream(url, method, body, content_type, progress, rate_limiter=None, lane=None):
@@ -1040,9 +1149,20 @@ def request_stream(url, method, body, content_type, progress, rate_limiter=None,
             sent = next_sent
             progress(sent)
         response = connection.getresponse()
-        detail = response.read()
-        if response.status >= 400:
-            raise RuntimeError(f"chunk upload HTTP {response.status}: {detail.decode('utf-8', 'replace')[:120]}")
+        if not 200 <= response.status < 300:
+            detail = b""
+            if response.status == 409:
+                try:
+                    detail = response.read(MAX_RELAY_REPLY)
+                except (OSError, http.client.HTTPException):
+                    pass
+            raise relay_http_error(response.status, detail)
+        try:
+            detail = response.read(MAX_RELAY_REPLY + 1)
+        except (OSError, http.client.HTTPException) as error:
+            raise UnconfirmedRelay("Incomplete FRAME acknowledgement. Photo kept for retry.") from error
+        if len(detail) > MAX_RELAY_REPLY:
+            raise UnconfirmedRelay("Unexpected FRAME acknowledgement. Photo kept for retry.")
         return detail
     except (TimeoutError, socket.timeout) as error:
         raise RuntimeError(f"chunk upload stalled on {lane_label(lane)}") from error
@@ -1160,11 +1280,21 @@ def main():
     while True:
         stage_uploads()
         processed = list_images(PROCESSED_DIR)
-        if processed:
-            if transfer_mode() == "chunked_https":
-                upload_chunked(processed[0], prepared=True)
+        relay = transfer_mode() == "chunked_https"
+        photo, deferred = relay_retries.select(processed, relay)
+        if photo:
+            if relay:
+                upload_chunked(photo, prepared=True)
             else:
-                upload_direct_ftp(processed[0], prepared=True)
+                upload_direct_ftp(photo, prepared=True)
+        elif deferred:
+            path, result = deferred
+            write_status(
+                state="failed", status_text="Saved for retry", spool_file=path.name,
+                file=result["file"], transfer_id=result["transfer_id"], journey_id=result["journey_id"],
+                last_error=result["error"], last_result=result,
+            )
+            time.sleep(IDLE_SECONDS)
         else:
             waiting = list_images(READY_DIR)
             write_status(

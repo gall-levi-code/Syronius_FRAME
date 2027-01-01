@@ -202,6 +202,20 @@ including the acknowledgment body (default 120 seconds). A timeout keeps the ori
 retry; a confirmed receipt releases the payload and makes repeated completion requests safe.
 The agent can time out sooner on an individual connection and retry the same transfer ID.
 
+### Recover a stuck Chunked Relay photo
+
+After updating FRAME, go to **Photo Transfer → Photo Agent setup → Repair Photo Agent** on
+the affected BELABOX. This installs the updated uploader and restarts it with the existing queue.
+The agent retries pending photos using their original transfer and journey IDs. FRAME checks the
+photo identity and replaces damaged parts only when their replacement bytes pass verification.
+Changing the chunk size during a transfer no longer requires clearing the queue.
+
+If a photo still conflicts (HTTP 409) or FRAME does not confirm receipt, the updated agent
+keeps it on the BELABOX, gives later photos a turn and retries it after a delay. An unreadable
+completion record or a different photo under the same transfer ID needs investigation on FRAME.
+Repair preserves those records to avoid staging a duplicate. **Reset Photo Queue** is a separate
+archive action that takes pending photos out of the upload queue.
+
 ### Network Diagnostics
 
 Diagnostics can test each route-checked IPv4 interface against:

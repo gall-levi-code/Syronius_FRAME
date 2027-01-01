@@ -840,6 +840,30 @@ function upgradeExistingConfig(config) {
 }
 
 function generatePublicRoutes(prefixes) {
+  // The Photo Agent needs FRAME's conflict response to recover a transfer.
+  // Keep unrelated errors (including internal failures) behind the error page.
+  const allowChunkTransfers = prefixes.includes("/belabox-chunks");
+  const chunkRouter = allowChunkTransfers
+    ? `    frame-public-chunk-transfers:
+      entryPoints:
+        - public
+      rule: "(Method(\`POST\`) || Method(\`PUT\`)) && (Path(\`/belabox-chunks/api/transfers\`) || PathPrefix(\`/belabox-chunks/api/transfers/\`))"
+      priority: 120
+      middlewares:
+        - frame-public-chunk-errors
+      service: frame-edge
+`
+    : "";
+  const chunkErrors = allowChunkTransfers
+    ? `    frame-public-chunk-errors:
+      errors:
+        status:
+          - "400-408"
+          - "410-599"
+        service: frame-edge
+        query: "/auth/error/{status}"
+`
+    : "";
   const rootRouter = prefixes.includes("/dashboard")
     ? `    frame-public-root:
       entryPoints:
@@ -872,7 +896,7 @@ http:
       middlewares:
         - frame-public-gateway-health-path
       service: frame-edge
-${rootRouter}${publicRouter}    frame-public-not-found:
+${chunkRouter}${rootRouter}${publicRouter}    frame-public-not-found:
       entryPoints:
         - public
       rule: "PathPrefix(\`/\`)"
@@ -881,7 +905,7 @@ ${rootRouter}${publicRouter}    frame-public-not-found:
         - frame-public-not-found-path
       service: frame-edge
   middlewares:
-    frame-public-errors:
+${chunkErrors}    frame-public-errors:
       errors:
         status:
           - "400-599"

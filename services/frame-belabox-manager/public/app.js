@@ -498,6 +498,7 @@ function renderDevicePanel(deviceId) {
     try { localStorage.setItem(LAST_WORKSPACE_TAB_KEY, state.workspaceTab); } catch {}
   }
   const diagnosticFinished = ["complete", "partial", "failed"].includes(diagnostics.state);
+  const retryPending = ftp.state === "failed" && Boolean(ftp.file);
   const uploadPercent = ftp.file ? Math.max(0, Math.min(100, Math.round(Number(ftp.percent || 0)))) : 0;
   const uploadQueue = Number(ftp.queue_count || 0);
   const uploadReady = Number(ftp.processed_count || 0);
@@ -565,7 +566,10 @@ function renderDevicePanel(deviceId) {
       </div>
 
       ${canAdjustPhotos ? `
-      ${transferResult ? `<div class="transfer-result ${escapeAttr(transferResult.state)}" role="status"><strong>${escapeHtml(transferResult.title)}</strong><span>${escapeHtml(transferResult.detail)}</span></div>` : ""}
+      ${transferResult ? `<div class="transfer-result ${escapeAttr(transferResult.state)}" role="status">
+        <strong>${escapeHtml(transferResult.title)}</strong><span>${escapeHtml(transferResult.detail)}</span>
+        ${transferResult.relayConflict && connector ? '<button type="button" class="secondary" data-open-photo-repair>Review repair options</button>' : ""}
+      </div>` : ""}
 
       <div class="pipeline-block">
         ${photoPipeline(ftp, preprocess, framePipeline)}
@@ -575,7 +579,7 @@ function renderDevicePanel(deviceId) {
         <div class="status-card live-upload-card">
           <div class="status-card-heading">
             <h3>Live Upload</h3>
-            <span class="result-badge ${ftp.file ? "running" : "neutral"}">${ftp.file ? "Uploading" : "Idle"}</span>
+            <span class="result-badge ${retryPending ? "warn" : ftp.file ? "running" : "neutral"}">${retryPending ? "Retry pending" : ftp.file ? "Uploading" : "Idle"}</span>
           </div>
           <div class="upload-file-row">
             <strong title="${escapeAttr(ftp.file || "No active upload")}">${escapeHtml(ftp.file || "No active upload")}</strong>
@@ -583,8 +587,8 @@ function renderDevicePanel(deviceId) {
           </div>
           <progress max="100" value="${uploadPercent}" aria-label="Photo upload progress">${uploadPercent}%</progress>
           <div class="upload-meta">
-            <span>${escapeHtml(formatBytes(Number(ftp.rate_bps || 0)) + "/s")}</span>
-            <span>${uploadQueue} queued · ${uploadReady} ready · ETA ${escapeHtml(transferEta(ftp))}</span>
+            <span>${retryPending ? "Waiting to retry" : escapeHtml(formatBytes(Number(ftp.rate_bps || 0)) + "/s")}</span>
+            <span>${uploadQueue} queued · ${uploadReady} ready${retryPending ? "" : " · ETA " + escapeHtml(transferEta(ftp))}</span>
           </div>
         </div>
         <div class="status-card">
@@ -683,6 +687,7 @@ function renderDevicePanel(deviceId) {
         <form id="ftp-form" class="form-grid">
           ${deliverySelect(setupMode)}
           ${directFtpFields(connector, setupMode)}
+          ${connector ? `<p class="hint wide" data-destination="chunked_https" ${chunkRelayEnabled ? "" : "hidden"}>Repair restarts the Photo Agent and retries queued photos. FRAME checks each photo and replaces damaged chunks. Your queue stays on the BELABOX until delivery is confirmed.</p>` : ""}
           <label>Camera FTP username<input id="camera-ftp-user" name="camera_username" value="${escapeAttr(connector?.camera_username || state.status.ftp_connector?.camera_username || "framecam")}"></label>
           <label>Camera FTP password<input id="camera-ftp-password" name="camera_password" type="password" minlength="5" maxlength="128" autocomplete="new-password" placeholder="${connector ? "Keep current if blank" : "Generate if blank"}"></label>
           ${!agentInstallReady ? '<p class="hint wide">Enable Hybrid access in FRAME Setup to install the Photo Agent.</p>'
@@ -859,6 +864,8 @@ function renderDevicePanel(deviceId) {
     <div class="option-list">
     ${hasPhotos ? `<details class="nested-details" data-section="queue-recovery">
       <summary>${sectionIcon("recovery")}Photo queue recovery<span class="setting-value">${canAdjustPhotos ? `${uploadQueue} queued · ${uploadReady} ready` : "Waiting for agent"}</span></summary>
+      ${connector && chunkRelayEnabled ? `<p class="hint">For a stuck relay transfer, repair the Photo Agent first. It retries queued photos without archiving them.</p>
+      <div class="actions"><button class="secondary" type="button" data-open-photo-repair>Go to Photo Agent setup</button></div>` : ""}
       <p class="hint">${!live?.online ? "Reconnect this device to manage the photo queue." : queueResetAvailable ? "Archive pending photos on this Belabox. Transfer settings and photos already processing or uploading are preserved." : "Update the core agent to enable queue recovery."}</p>
       <div class="actions"><button class="danger" type="button" data-reset-photo-queue ${queueResetAvailable ? "" : "disabled"}>Reset Photo Queue</button></div>
     </details>` : ""}
@@ -892,6 +899,15 @@ async function handlePanelClick(event) {
   const cancelWizard = event.target.closest("[data-wizard-cancel]");
   if (cancelWizard) return closeWizard();
   if (event.target.closest("[data-manage-agent]")) return manageAgent(elements.devicePanel.querySelector("#repair-form"));
+  if (event.target.closest("[data-open-photo-repair]")) {
+    selectWorkspaceTab("photos");
+    const setup = elements.devicePanel.querySelector('details[data-section="agent-setup"]');
+    setup.open = true;
+    const summary = setup.querySelector("summary");
+    summary.focus({ preventScroll: true });
+    summary.scrollIntoView({ block: "start" });
+    return;
+  }
   if (event.target.closest("[data-open-photos]")) {
     selectWorkspaceTab("photos");
     elements.devicePanel.querySelector("#workspace-tab-photos")?.focus();
@@ -1344,22 +1360,27 @@ async function setupFtpConnector(form, deviceId = state.selectedDeviceId) {
     device_id: deviceId, host: formValue(form, "photo-ssh-host").trim(), port: Number(formValue(form, "photo-ssh-port")),
     user: formValue(form, "photo-ssh-user").trim(), password: formValue(form, "photo-ssh-password"),
   } : { device_id: deviceId };
-  const resetButton = setButtonBusy(button, "Installing...");
-  const ownsCriticalAction = beginCriticalAction("Installing Photo Agent", "Creating SSH job...");
+  const repair = Boolean(ftpConnector(deviceId));
+  const action = repair ? "Repairing Photo Agent" : "Installing Photo Agent";
+  const resetButton = setButtonBusy(button, repair ? "Repairing..." : "Installing...");
+  const ownsCriticalAction = beginCriticalAction(action, "Creating SSH job...");
   state.panelLocked = true;
   if (output) output.textContent = "Queued...";
-  showNotice("Installing Photo Agent...", "busy");
+  showNotice(`${action}...`, "busy");
   try {
     const payload = { ...sshPayload, ...photoOptions(form) };
-    criticalActionStep("Queueing Photo Agent install job");
+    criticalActionStep(repair ? "Queueing Photo Agent repair" : "Queueing Photo Agent install job");
     const job = await fetchJson("/belabox/api/ftp-connector/jobs", postJson(payload));
     await pollFtpConnectorJob(job.job_id, output);
-    output.textContent = "Photo Agent installed. Choose Show Camera FTP Password to see your camera login.";
+    const message = repair && payload.transfer_mode === "chunked_https"
+      ? "Photo Agent restarted. Queued photos will retry automatically. Check Photo Transfer for delivery."
+      : repair ? "Photo Agent repaired and tested." : "Photo Agent installed and tested.";
+    output.textContent = repair ? message : "Photo Agent installed. Choose Show Camera FTP Password to see your camera login.";
     clearSecrets(form);
     clearTrackedFormDraft(form);
     delete state.formDraft[`${deviceId}:chunk-form:photo-transport-mode`];
-    if (ownsCriticalAction) finishCriticalAction("Photo Agent installed and tested.", "success");
-    showNotice("Photo Agent installed and tested. Waiting for telemetry.", "success", { target: `#${form.id}`, key: "photo-agent" });
+    if (ownsCriticalAction) finishCriticalAction(message, "success");
+    showNotice(message, "success", { target: `#${form.id}`, key: "photo-agent" });
     state.panelHoldKey = "";
     await refresh();
   } catch (error) {
@@ -2492,7 +2513,7 @@ function streamSafetyLabel(ftp, kbps) {
 function slowdownSummary(live, connector, ftp, preprocess, egress, kbps) {
   if (!live?.online) return { tone: "warn", title: "Encoder offline", detail: "FRAME is waiting for the Belabox agent to reconnect." };
   if (!connector && !Object.keys(ftp).length) return null;
-  if (ftp?.last_error) return { tone: "warn", title: "Last transfer needs attention", detail: ftp.last_error };
+  if (ftp?.last_error) return { tone: "warn", title: "Last transfer needs attention", detail: transferErrorText(ftp.last_error) };
   if (String(preprocess?.state || "").toLowerCase() === "processing") return { tone: "busy", title: "Preparing images on the Belabox", detail: "Image resize/compression is active before upload begins." };
   if (ftp?.state === "uploading") {
     if ((ftp.transfer_mode || ftp.transport) !== "chunked_https") {
@@ -2531,6 +2552,16 @@ function photoPipeline(ftp, preprocess, framePipeline) {
   }).join("")}</ol>`;
 }
 
+function transferErrorText(error) {
+  // Older agents include the gateway's error page or JSON body in telemetry.
+  const match = /^chunk upload HTTP (\d{3})(?:\s*:\s*(.*))?/is.exec(error);
+  if (!match) return error || "Retrying";
+  const [, code, body] = match;
+  if (body && !/[<>{}\[\]]/.test(body)) return `${body} (HTTP ${code})`;
+  if (code === "409") return "The saved transfer conflicts with this upload (HTTP 409). The photo is queued for retry.";
+  return `FRAME did not accept the upload (HTTP ${code}). Retrying.`;
+}
+
 function transferResultNotice(ftp, framePipeline) {
   const result = ftp?.last_result;
   if (!result?.file || !result.at) return null;
@@ -2540,7 +2571,7 @@ function transferResultNotice(ftp, framePipeline) {
   let state = result.status;
   let at = resultAt;
   let title = result.status === "failed" ? "Transfer failed" : "Sent to FRAME";
-  let detail = result.status === "failed" ? `${result.file}: ${result.error || "Retrying"}` : result.file;
+  let detail = result.status === "failed" ? `${result.file}: ${transferErrorText(result.error)}` : result.file;
   if (framePipeline?.last_quarantine_file === result.file && Number.isFinite(failedAt) && failedAt >= resultAt) {
     state = "failed";
     at = failedAt;
@@ -2552,7 +2583,9 @@ function transferResultNotice(ftp, framePipeline) {
     title = "Published";
     detail = result.file;
   }
-  return Number.isFinite(at) && Date.now() - at >= 0 && Date.now() - at <= 45000 ? { state, title, detail } : null;
+  const relayConflict = title === "Transfer failed" && /^chunk upload HTTP 409\b/i.test(result.error);
+  if (relayConflict) title = "Relay conflict";
+  return Number.isFinite(at) && Date.now() - at >= 0 && Date.now() - at <= 45000 ? { state, title, detail, relayConflict } : null;
 }
 
 function egressLaneCards(egress, ftp) {
