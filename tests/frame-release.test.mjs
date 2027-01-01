@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 import {
   activateRelease, clearDeploymentBackup, clearRelease, completeDeployment, DEPLOYMENT_BACKUP, FRAME_IMAGE_SERVICES,
   readReleaseManifest, recordSourceCommit, recoveryCompose, RELEASE_IMAGE_PREFIX, restoreDeployment,
-  snapshotDeployment, SOURCE_COMMIT_FILE, validateReleaseManifest, writeReleaseOverride,
+  prepareTunnelToken, snapshotDeployment, SOURCE_COMMIT_FILE, TUNNEL_TOKEN_FILE,
+  validateReleaseManifest, writeReleaseOverride, writeTunnelToken,
 } from "../installer/frame-release.mjs";
 import { sourceUpdate } from "../installer/frame-updater.mjs";
 
@@ -111,6 +112,29 @@ test("recovery Compose round-trips interpolated credentials and commands through
     assert.deepEqual(second.services["frame-auth"][field], first.services["frame-auth"][field], `${field} must survive recovery unchanged`);
   }
   assert.equal(second.services["frame-auth"].image, imageId);
+});
+
+test("tunnel token stays private on the host and the installer grants only the connector group read access", async (t) => {
+  const { dataRoot } = await workspace(t);
+  const token = path.join(dataRoot, TUNNEL_TOKEN_FILE);
+  const installer = process.platform === "linux" && process.getgroups().includes(65532);
+  await writeTunnelToken(dataRoot, "fixture\n");
+  const original = await stat(token);
+  if (process.platform !== "win32") assert.equal(original.mode & 0o777, installer ? 0o640 : 0o600);
+  if (process.platform !== "win32") await chmod(token, 0o600);
+  await prepareTunnelToken(dataRoot);
+  const repaired = await stat(token);
+  assert.equal(repaired.uid, original.uid);
+  assert.equal(repaired.ino, original.ino);
+  assert.equal(await readFile(token, "utf8"), "fixture\n");
+  if (process.platform !== "win32") assert.equal(repaired.mode & 0o777, installer ? 0o640 : 0o600);
+  if (installer) {
+    assert.equal(repaired.gid, 65532);
+    await link(token, path.join(dataRoot, "alias"));
+    await chmod(token, 0o600);
+    await assert.rejects(prepareTunnelToken(dataRoot), /single regular/);
+    assert.equal((await stat(token)).mode & 0o777, 0o600);
+  }
 });
 
 test("failed deployment restores config and release selection without rewinding photo data", async (t) => {

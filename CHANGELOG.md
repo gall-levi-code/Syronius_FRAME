@@ -6,6 +6,8 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## Unreleased
 
+- Fixed Hybrid startup after a Cloudflare tunnel token was saved or restored with owner-only
+  permissions. FRAME now checks that the tunnel can read the mounted file before replacing containers.
 - Added the FRAME stack version to sign-in, Portal, and operator tool footers. Release builds
   include the short source commit when available.
 - Added guided BELABOX installation, update, and repair with version checks, a live checklist,

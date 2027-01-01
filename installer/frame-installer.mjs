@@ -20,14 +20,16 @@ import {
 } from "./frame-contract.mjs";
 import { finalizeSourceUpdate, sourceUpdate } from "./frame-updater.mjs";
 import { parseEnv } from "./frame-env.mjs";
-import { clearDeploymentBackup, completeDeployment, DEPLOYMENT_BACKUP, restoreDeployment, snapshotDeployment, stackVersion, writeReleaseOverride } from "./frame-release.mjs";
+import {
+  clearDeploymentBackup, completeDeployment, DEPLOYMENT_BACKUP, prepareTunnelToken, restoreDeployment,
+  snapshotDeployment, stackVersion, TUNNEL_TOKEN_FILE, writeReleaseOverride, writeTunnelToken,
+} from "./frame-release.mjs";
 
 // Docker wrappers retain /workspace; desktop installers supply their host installation directory.
 const WORKSPACE = process.env.FRAME_WORKSPACE ?? "/workspace";
 const ENV_PATH = path.join(WORKSPACE, ".env");
 const COMPOSE_PATH = path.join(WORKSPACE, "docker-compose.yml");
 const COMPOSE_TEMPLATE_PATH = path.join(WORKSPACE, "installer/templates/docker-compose.yml");
-const TUNNEL_TOKEN_FILE = "state/cloudflare-tunnel-token";
 const TUNNEL_TOKEN_PLACEHOLDER = "paste_cloudflare_tunnel_token_here";
 
 const PLACEHOLDERS = new Set([
@@ -181,7 +183,9 @@ try {
     await snapshotDeployment({ workspace: WORKSPACE, dataRoot: process.env.FRAME_INSTALLER_DATA_ROOT || resolveDataRoot(env.FRAME_DATA_ROOT ?? "./data"), compose: input.compose, images: input.images });
   } else if (command === "deployment-restore") {
     const env = parseEnv(await readFile(path.join(WORKSPACE, DEPLOYMENT_BACKUP, ".env"), "utf8"));
-    await restoreDeployment({ workspace: WORKSPACE, dataRoot: process.env.FRAME_INSTALLER_DATA_ROOT || resolveDataRoot(env.FRAME_DATA_ROOT ?? "./data") });
+    const dataRoot = process.env.FRAME_INSTALLER_DATA_ROOT || resolveDataRoot(env.FRAME_DATA_ROOT ?? "./data");
+    await restoreDeployment({ workspace: WORKSPACE, dataRoot });
+    if (env.FRAME_MODE === "HYBRID" && await hasConfiguredTunnelToken(dataRoot)) await prepareTunnelToken(dataRoot);
   } else if (command === "deployment-complete") {
     await completeDeployment(WORKSPACE);
   } else if (command === "reset") {
@@ -301,6 +305,8 @@ async function install(options) {
   if (mode === "HYBRID") {
     if (!(await hasConfiguredTunnelToken(dataRoot))) {
       console.warn(`  Setup needed: replace ${env.FRAME_DATA_ROOT}/${TUNNEL_TOKEN_FILE} with the Cloudflare tunnel token.`);
+    } else {
+      await prepareTunnelToken(dataRoot);
     }
     console.warn("  Setup needed in Cloudflare: publish the hostname with Type HTTP and URL frame-public-gateway:8080.");
   }
@@ -402,7 +408,7 @@ async function setTunnelToken() {
   if (!isConfiguredTunnelToken(token)) {
     throw new Error("Tunnel token must be the eyJ... token from Cloudflare's connector install command.");
   }
-  await atomicWrite(path.join(resolveDataRoot(env.FRAME_DATA_ROOT), TUNNEL_TOKEN_FILE), `${token}\n`);
+  await writeTunnelToken(resolveDataRoot(env.FRAME_DATA_ROOT), `${token}\n`);
   console.log("Cloudflare tunnel token stored.");
 }
 

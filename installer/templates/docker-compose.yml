@@ -137,7 +137,12 @@ services:
       - --token-file
       - /run/secrets/cloudflare-tunnel-token
     volumes:
-      - ${FRAME_DATA_ROOT:-./data}/state/cloudflare-tunnel-token:/run/secrets/cloudflare-tunnel-token:ro
+      - type: bind
+        source: ${FRAME_DATA_ROOT:-./data}/state/cloudflare-tunnel-token
+        target: /run/secrets/cloudflare-tunnel-token
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       frame-public-gateway:
         condition: service_healthy

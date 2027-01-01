@@ -258,6 +258,15 @@ Before `stack start` will proceed:
 
 Credential prompts hide typed input. The tunnel token is mounted into `frame-tunnel` as a read-only file and is not stored in container
 environment variables. Cloudflare Tunnel supports WebSockets for live pages.
+
+If the tunnel logs show `Failed to read token file` with `permission denied`, run
+`stack.cmd start` or `./stack.sh start` using the updated installer. Hybrid startup repairs
+the existing token file for the connector group (65532) where supported and tests the mount
+as the connector user before replacing containers. This check does not contact Cloudflare.
+If it fails, check Docker Desktop file sharing for the FRAME data folder and access to
+`state/cloudflare-tunnel-token`. Keep the token private. A file access error alone does
+not mean the token needs to be rotated.
+
 The generated `public-routes.yml` remains the final local allowlist even if the Cloudflare
 Published application route is broad.
 When Belabox Manager is enabled, that allowlist includes `/belabox/remote`, `/belabox/mixer`,

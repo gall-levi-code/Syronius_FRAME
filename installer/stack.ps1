@@ -167,6 +167,9 @@ function Restore-Deployment {
   }
   Invoke-Runtime @("deployment-restore")
   if ($UpAttempted -and (Test-Path -LiteralPath $recoveryCompose)) {
+    if ((Get-Content -LiteralPath $recoveryCompose -Raw | ConvertFrom-Json).services.'frame-tunnel') {
+      Test-TunnelTokenMount
+    }
     & docker compose --project-directory $Root -f $recoveryCompose up -d --force-recreate --no-build --pull never --remove-orphans --wait --wait-timeout 120
     if ($LASTEXITCODE -ne 0) { throw "FRAME recovery failed its health check; the deployment backup was retained." }
   }
@@ -212,6 +215,9 @@ function Resolve-FrameDataPath {
 function Get-RuntimeDockerArguments {
   param([string[]]$Arguments)
   $dockerArguments = @("run", "--rm", "-i", "--mount", "type=bind,source=$Root,target=/workspace")
+  if ($Arguments[0] -in @("install", "set-tunnel-token", "deployment-restore")) {
+    $dockerArguments += @("--group-add", "65532")
+  }
   $dataRoot = Get-ArgumentValue $Arguments "--data-root"
   if (-not $dataRoot) {
     $environmentFile = Join-Path $Root ".env"
@@ -395,6 +401,17 @@ function Invoke-Install {
   Invoke-Compose @("config", "--quiet")
 }
 
+function Test-TunnelTokenMount {
+  $dataRoot = (Get-EnvMap).FRAME_DATA_ROOT
+  if (-not $dataRoot) { $dataRoot = "./data" }
+  $tokenPath = Join-Path (Resolve-FrameDataPath $dataRoot) "state\cloudflare-tunnel-token"
+  # Exercise the same single-file mount and identity as the pinned cloudflared.
+  & docker run --rm --network none --read-only --user 65532:65532 --mount "type=bind,source=$tokenPath,target=/run/secrets/cloudflare-tunnel-token,readonly" $RuntimeImage sh -ec 'test -f /run/secrets/cloudflare-tunnel-token && test -s /run/secrets/cloudflare-tunnel-token && cat /run/secrets/cloudflare-tunnel-token >/dev/null' | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    throw "FRAME Tunnel cannot read its token file as Docker user 65532. Check Docker file sharing and permissions for $tokenPath. Run stack.cmd tunnel-token to replace the file, then retry startup."
+  }
+}
+
 function Invoke-StartStack {
   Save-DeploymentSnapshot
   $upAttempted = $false
@@ -405,6 +422,8 @@ function Invoke-StartStack {
     Invoke-Compose @("config", "--quiet")
     Write-Host "Validating startup requirements..." -ForegroundColor Cyan
     Invoke-Runtime @("validate", "--for-start")
+    $currentEnv = Get-EnvMap
+    if ($currentEnv.FRAME_MODE -eq "HYBRID") { Test-TunnelTokenMount }
     Invoke-HostPreflight
     $imageArguments = @("--build")
     if (Test-Path -LiteralPath (Join-Path $Root "docker-compose.release.json")) {
@@ -414,9 +433,8 @@ function Invoke-StartStack {
     Invoke-HostPreflight
     $upAttempted = $true
     Invoke-Compose (@("up", "-d") + $imageArguments + @("--remove-orphans", "--wait", "--wait-timeout", "120"))
-    $currentEnv = Get-EnvMap
     if ($currentEnv.FRAME_MODE -eq "HYBRID") {
-      Invoke-Compose @("up", "-d", "--force-recreate", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "60", "frame-public-gateway")
+      Invoke-Compose @("up", "-d", "--force-recreate", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "60", "frame-public-gateway", "frame-tunnel")
     }
   } catch {
     $failure = $_

@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const imageIds = { "frame-auth": `sha256:${"a".repeat(64)}`, "frame-portal": `sha256:${"b".repeat(64)}` };
+const tunnelToken = "eyJ" + "syntheticTunnelTest".repeat(6);
 const releaseModule = new URL("../installer/frame-release.mjs", import.meta.url).href;
 const shells = process.platform === "win32"
   ? [
@@ -49,7 +50,11 @@ if (args[0] === "ps") {
   }
 } else if (args[0] === "run") {
   const command = args[args.indexOf("installer/frame-installer.mjs") + 1];
-  if (command === "deployment-snapshot") {
+  if (args.some((arg) => arg.includes("target=/run/secrets/cloudflare-tunnel-token"))) {
+    // Simulate a read that can emit bytes before failing. Neither outcome may leak them.
+    process.stdout.write(fs.readFileSync(path.join(dataRoot, "state", "cloudflare-tunnel-token")));
+    if (scenario.tokenFailure) process.exitCode = 31;
+  } else if (command === "deployment-snapshot") {
     const input = JSON.parse(fs.readFileSync(0, "utf8").replace(/^\uFEFF/, ""));
     await snapshotDeployment({ workspace: root, dataRoot, ...input });
   } else if (command === "deployment-restore") {
@@ -60,7 +65,8 @@ if (args[0] === "ps") {
     fs.writeFileSync(path.join(root, "docker-compose.yml"), JSON.stringify(compose));
     const nextDataRoot = scenario.changeDataRoot ? path.join(root, "new-data") : dataRoot;
     fs.mkdirSync(nextDataRoot, { recursive: true });
-    fs.writeFileSync(path.join(root, ".env"), "FRAME_MODE=LAN\nFRAME_DATA_ROOT=" + nextDataRoot.replaceAll("\\", "/") + "\nGENERATION=candidate\n");
+    const mode = scenario.hybrid ? "HYBRID" : "LAN";
+    fs.writeFileSync(path.join(root, ".env"), "FRAME_MODE=" + mode + "\nFRAME_DATA_ROOT=" + nextDataRoot.replaceAll("\\", "/") + "\nGENERATION=candidate\n");
     fs.writeFileSync(path.join(dataRoot, "state", "public-routes.yml"), "candidate routes\n");
   }
 }
@@ -76,6 +82,8 @@ for (const shell of shells) {
     }
     for (const scenario of [
       { name: "source success" },
+      { name: "Hybrid checks the token mount and recreates the gateway and tunnel", hybrid: true },
+      { name: "unreadable Hybrid token leaves the running stack untouched", hybrid: true, tokenFailure: true },
       { name: "release success", release: true },
       { name: "release pull failure", release: true, pullFailure: true },
       { name: "host preflight blocks before image pull", release: true, preflightFailAt: 1 },
@@ -94,6 +102,8 @@ for (const shell of shells) {
         await mkdir(path.join(root, "installer"));
         await mkdir(path.join(root, "bin"));
         await mkdir(path.join(root, "data", "state"), { recursive: true });
+        const tokenFile = path.join(root, "data", "state", "cloudflare-tunnel-token");
+        if (scenario.hybrid) await writeFile(tokenFile, tunnelToken);
         await writeFile(path.join(root, "scenario.json"), JSON.stringify(scenario));
         await writeFile(path.join(root, "commands.jsonl"), "");
         await writeFile(path.join(root, "fake-docker.mjs"), fakeDocker);
@@ -149,10 +159,40 @@ if (previous.filter((args) => args[0] === "host-preflight").length + 1 === scena
         const ups = compose.filter((args) => args.includes("up"));
         const candidateUps = ups.filter((args) => !args.some((arg) => arg.includes(".frame-deployment-backup")));
         const recoveryUps = ups.filter((args) => args.some((arg) => arg.includes(".frame-deployment-backup")));
-        const failed = scenario.pullFailure || scenario.healthFailure || scenario.preflightFailAt;
+        const failed = scenario.pullFailure || scenario.healthFailure || scenario.preflightFailAt || scenario.tokenFailure;
+        const output = `${result.stdout || ""}${result.stderr || ""}`;
+        assert.ok(!output.includes(tunnelToken) && !JSON.stringify(commands).includes(tunnelToken), "token must stay out of output and Docker arguments");
         assert.equal(result.code === 0, !failed, result.stderr || result.stdout);
-        assert.ok(!`${result.stdout || ""}${result.stderr || ""}`.includes("frame.local"));
+        assert.ok(!output.includes("frame.local"));
         assert.ok(!commands.some((args) => args.includes("down")), "recovery must not remove volumes or the complete project");
+        const probes = commands.filter((args) => args[0] === "run" && args.some((arg) => arg.includes("target=/run/secrets/cloudflare-tunnel-token")));
+        assert.equal(probes.length, scenario.hybrid ? 1 : 0, "only Hybrid deployments should check the tunnel token");
+        if (scenario.hybrid) {
+          const [probe] = probes;
+          for (const args of commands.filter((args) => args.includes("install") || args.includes("deployment-restore"))) {
+            assert.equal(args[args.indexOf("--group-add") + 1], "65532");
+          }
+          assert.equal(probe[probe.indexOf("--user") + 1], "65532:65532");
+          assert.equal(probe[probe.indexOf("--network") + 1], "none");
+          assert.ok(probe.includes("--rm") && probe.includes("--read-only"));
+          assert.equal(probe[probe.indexOf("--mount") + 1].replaceAll("\\", "/"),
+            `type=bind,source=${tokenFile.replaceAll("\\", "/")},target=/run/secrets/cloudflare-tunnel-token,readonly`);
+          if (scenario.tokenFailure) {
+            assert.match(output, /cannot read/i);
+            assert.match(output, /token/i);
+            assert.equal(ups.length, 0, "a failed token check must precede any container replacement");
+            assert.ok(!compose.some((args) => args.includes("stop")));
+          } else {
+            assert.equal(candidateUps.length, 2);
+            assert.ok(commands.indexOf(probe) < commands.indexOf(candidateUps[0]));
+            const refresh = candidateUps[1];
+            assert.ok(["--force-recreate", "--no-deps", "--no-build"].every((flag) => refresh.includes(flag)));
+            assert.deepEqual(refresh.slice(-2).sort(), ["frame-public-gateway", "frame-tunnel"]);
+          }
+        } else {
+          if (!failed) assert.equal(candidateUps.length, 1, "LAN startup needs no Hybrid refresh");
+          assert.ok(!candidateUps.some((args) => args.includes("frame-tunnel") || args.includes("frame-public-gateway")));
+        }
         if (scenario.pullFailure) {
           assert.equal(ups.length, 0, "pull failure must not recreate the running stack");
           assert.equal(compose.filter((args) => args.includes("stop")).length, 0, "pull failure must leave running containers alone");
@@ -185,8 +225,8 @@ if (previous.filter((args) => args[0] === "host-preflight").length + 1 === scena
           assert.ok(candidateUps.every((args) => args.includes("--no-build") && !args.includes("--build")));
           assert.ok(candidateUps.every((args) => args.some((arg) => arg.endsWith("docker-compose.release.json"))));
           assert.ok(compose.findIndex((args) => args.includes("pull")) < compose.findIndex((args) => args.includes("up")));
-        } else if (!scenario.pullFailure) {
-          assert.ok(candidateUps.every((args) => args.includes("--build")));
+        } else if (candidateUps.length) {
+          assert.ok(candidateUps[0].includes("--build"));
         }
         if (scenario.update) {
           const sourceUpdate = commands.find((args) => args.includes("source-update"));

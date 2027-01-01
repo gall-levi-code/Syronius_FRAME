@@ -103,21 +103,22 @@ assert_docker() {
 runtime() {
   if [ "${1:-}" = install ]; then save_deployment_snapshot || return $?; fi
   data_root=$(runtime_data_root "$@")
+  installer_command=${1:-}
+  set -- -w /workspace "$RUNTIME_IMAGE" node installer/frame-installer.mjs "$@"
+  case "$installer_command" in
+    install|set-tunnel-token|deployment-restore) set -- --group-add 65532 "$@" ;;
+  esac
   if is_absolute_path "$data_root"; then
     mkdir -p "$data_root"
     docker run --rm -i \
       --user "$(id -u):$(id -g)" \
       --mount "type=bind,source=$ROOT_DIR,target=/workspace" \
       --mount "type=bind,source=$data_root,target=/frame-data" \
-      --env FRAME_INSTALLER_DATA_ROOT=/frame-data \
-      -w /workspace \
-      "$RUNTIME_IMAGE" node installer/frame-installer.mjs "$@"
+      --env FRAME_INSTALLER_DATA_ROOT=/frame-data "$@"
   else
     docker run --rm -i \
       --user "$(id -u):$(id -g)" \
-      --mount "type=bind,source=$ROOT_DIR,target=/workspace" \
-      -w /workspace \
-      "$RUNTIME_IMAGE" node installer/frame-installer.mjs "$@"
+      --mount "type=bind,source=$ROOT_DIR,target=/workspace" "$@"
   fi
 }
 
@@ -179,6 +180,9 @@ restore_deployment() {
   fi
   runtime deployment-restore || return $?
   if [ "$recovery_attempted" = true ] && [ -f "$recovery_compose" ]; then
+    if grep -q '"frame-tunnel"[[:space:]]*:' "$recovery_compose"; then
+      check_tunnel_token_mount || return $?
+    fi
     docker compose --project-directory "$ROOT_DIR" -f "$recovery_compose" up -d --force-recreate --no-build --pull never --remove-orphans --wait --wait-timeout 120 || return $?
   fi
   runtime deployment-complete || return $?
@@ -374,12 +378,26 @@ run_install() {
   compose config --quiet
 }
 
+check_tunnel_token_mount() {
+  token_path="$(host_data_path "$(env_value FRAME_DATA_ROOT ./data)")/state/cloudflare-tunnel-token"
+  # Exercise the same single-file mount and identity as the pinned cloudflared.
+  docker run --rm --network none --read-only --user 65532:65532 \
+    --mount "type=bind,source=$token_path,target=/run/secrets/cloudflare-tunnel-token,readonly" \
+    "$RUNTIME_IMAGE" sh -ec 'test -f /run/secrets/cloudflare-tunnel-token && test -s /run/secrets/cloudflare-tunnel-token && cat /run/secrets/cloudflare-tunnel-token >/dev/null' >/dev/null || {
+      echo "FRAME Tunnel cannot read its token file as Docker user 65532. Check Docker file sharing and permissions for $token_path. Run ./stack.sh tunnel-token to replace the file, then retry startup." >&2
+      return 1
+    }
+}
+
 start_stack_attempt() {
   echo "Reconciling configuration..."
   runtime install || return $?
   compose config --quiet || return $?
   echo "Validating startup requirements..."
   runtime validate --for-start || return $?
+  if [ "$(env_value FRAME_MODE LAN)" = "HYBRID" ]; then
+    check_tunnel_token_mount || return $?
+  fi
   host_preflight || return $?
   set -- --build
   if [ -f "$ROOT_DIR/docker-compose.release.json" ]; then
@@ -390,7 +408,7 @@ start_stack_attempt() {
   up_attempted=true
   compose up -d "$@" --remove-orphans --wait --wait-timeout 120 || return $?
   if [ "$(env_value FRAME_MODE LAN)" = "HYBRID" ]; then
-    compose up -d --force-recreate --no-deps --no-build --pull never --wait --wait-timeout 60 frame-public-gateway || return $?
+    compose up -d --force-recreate --no-deps --no-build --pull never --wait --wait-timeout 60 frame-public-gateway frame-tunnel || return $?
   fi
 }
 

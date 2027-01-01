@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { chmod, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const FRAME_IMAGE_SERVICES = [
@@ -13,6 +14,7 @@ export const RELEASE_MANIFEST_FILE = "frame-release.json";
 export const RELEASE_COMPOSE_FILE = "docker-compose.release.json";
 export const SOURCE_COMMIT_FILE = "frame-source-commit";
 export const DEPLOYMENT_BACKUP = ".frame-deployment-backup";
+export const TUNNEL_TOKEN_FILE = "state/cloudflare-tunnel-token";
 const WORKSPACE_FILES = [".env", "docker-compose.yml", RELEASE_MANIFEST_FILE, RELEASE_COMPOSE_FILE];
 const STATE_FILES = ["stack-config.json", "effective-public-prefixes.json", "cloudflared-ingress.yml", "public-routes.yml", "installed-build.json", "pending-source-update.json", "frame-install-plan.json", "frame-install.json", "cloudflare-tunnel-token"];
 // The retired bridge is accepted only when reading historical releases or restoring a snapshot.
@@ -187,6 +189,43 @@ async function assertSafePath(root, relative, directory = false) {
 async function safeRemove(root, relative) {
   await assertSafePath(root, relative);
   await rm(path.join(root, relative), { force: true });
+}
+
+export async function writeTunnelToken(dataRoot, contents) {
+  // Start private, including the temporary file and native launcher staging.
+  await atomicFile(dataRoot, TUNNEL_TOKEN_FILE, contents);
+  await prepareTunnelToken(dataRoot);
+}
+
+export async function prepareTunnelToken(dataRoot) {
+  // Only the Docker installer is given cloudflared's group. Keep the host
+  // owner for future edits, and never grant access to other users.
+  const tunnelGroup = 65532;
+  if (process.platform !== "linux" || !process.getgroups().includes(tunnelGroup)) return;
+  await assertSafePath(dataRoot, TUNNEL_TOKEN_FILE);
+  const file = await open(path.join(dataRoot, TUNNEL_TOKEN_FILE),
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.nlink !== 1) throw new Error("Expected a single regular Cloudflare tunnel token file.");
+    if (info.gid === tunnelGroup && (info.mode & 0o7777) === 0o640) return;
+    try {
+      if (info.gid !== tunnelGroup) {
+        await file.chown(-1, tunnelGroup);
+        // File sharing providers can ignore chown. Never enable read access
+        // for an unrelated group if the requested change did not take effect.
+        if ((await file.stat()).gid !== tunnelGroup) return;
+      }
+      await file.chmod(0o640);
+    } catch (error) {
+      // Some Docker Desktop file shares do not implement Unix permissions.
+      // The startup probe checks the actual read-only mount as cloudflared.
+      if (!["EACCES", "EPERM", "ENOTSUP", "EOPNOTSUPP"].includes(error.code)) throw error;
+      console.warn("Could not set Cloudflare tunnel token permissions on this file share. Startup will check read access.");
+    }
+  } finally {
+    await file.close();
+  }
 }
 
 async function atomicFile(root, relative, contents) {
