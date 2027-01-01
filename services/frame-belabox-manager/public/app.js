@@ -7,12 +7,42 @@ const THEME_CUSTOM_PROFILES_KEY = "frame-theme-custom-profiles";
 const COMPAT_THEME_KEYS = ["frame-gallery-theme-mode"];
 const LAST_DEVICE_KEY = "frame-belabox-last-device";
 const LAST_WORKSPACE_TAB_KEY = "frame-belabox-workspace-tab";
-const ADVANCED_VIEW_KEY = "frame-belabox-advanced-view";
 const REFRESH_INTERVAL_MS = 2000;
 const COMMAND_POLL_INTERVAL_MS = 500;
 const OPEN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
 const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg>';
-const WIZARD_STEPS = ["Welcome", "Photo Agent", "Stream Safe Transfer", "Install"];
+const WIZARD_STEPS = ["Before you begin", "Connect", "Features", "Photo transfer", "Review"];
+
+const SECTION_ICONS = {
+  overview: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  photos: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m3 17 5-4 3 2 5-5 5 5"/>',
+  mixer: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-4v12l-6-4"/>',
+  connections: '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/>',
+  diagnostics: '<path d="M3 19a10 10 0 1 1 18 0H3ZM12 5v2M5 10l1.5 1M19 10l-1.5 1M12 15l3-6"/><circle cx="12" cy="15" r="1"/>',
+  system: '<path d="m10 2-.7 2.6-2.2 1.3-2.6-.6-2 3.4 1.9 2v2.6l-1.9 2 2 3.4 2.6-.6 2.2 1.3L10 22h4l.7-2.6 2.2-1.3 2.6.6 2-3.4-1.9-2v-2.6l1.9-2-2-3.4-2.6.6-2.2-1.3L14 2Z"/><circle cx="12" cy="12" r="3.5"/>',
+  agent: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/>',
+  encoder: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-2-13 5 2.5-5 2.5Z"/>',
+  transfer: '<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+  crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h2m6 0h6a2 2 0 0 1 2 2v6m0 6v2"/>',
+  camera: '<path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/>',
+  route: '<circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 6H18a3 3 0 0 1 0 6H6a3 3 0 0 0 0 6h10.5"/>',
+  test: '<path d="M9 3h6m-5 0v6L3.5 19a1.3 1.3 0 0 0 1.1 2h14.8a1.3 1.3 0 0 0 1.1-2L14 9V3M7 14h10"/>',
+  signal: '<circle cx="12" cy="12" r="2"/><path d="M8 7a6.4 6.4 0 0 0 0 10m8-10a6.4 6.4 0 0 1 0 10M5 4a10.6 10.6 0 0 0 0 16M19 4a10.6 10.6 0 0 1 0 16"/>',
+  tag: '<path d="M3 4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1.5"/>',
+  terminal: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/>',
+  telemetry: '<path d="M2 12h5l3-9 4 18 3-9h5"/>',
+  logs: '<path d="M5 3h10l4 4v14H5ZM14 3v5h5M9 12h6m-6 4h6"/>',
+  recovery: '<path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/>',
+  remove: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+};
+
+function sectionIcon(name) {
+  return `<svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${SECTION_ICONS[name]}</svg>`;
+}
+const JOB_ACTIONS = {
+  retry: "Retry step", continue: "Continue without heartbeat", skip: "Skip this step",
+  stop: "Stop and keep changes", rollback: "Cancel and roll back",
+};
 const WORKSPACE_TABS = ["overview", "photos", "mixer", "connections", "diagnostics", "system"];
 const TRANSFER_PRESETS = {
   protect: { label: "Protect Stream", chunk_size_bytes: 1048576, chunk_parallel_uploads: 1, chunk_upload_kbps: 768 },
@@ -35,21 +65,23 @@ const elements = {
 };
 
 const state = {
-  selectedDeviceId: readLastDeviceId() || ADD_DEVICE_ID,
+  selectedDeviceId: readLastDeviceId(),
   status: null,
   telemetry: null,
   logs: null,
   formDraft: {},
   detailsOpen: {},
   workspaceTab: readWorkspaceTab(),
-  advancedView: readAdvancedView(),
-  ftpOutputs: {},
   panelLocked: false,
   panelHoldKey: "",
   wizardStep: 0,
   wizardSshCheckKey: "",
   wizardSshCheckResult: null,
-  wizardInstalling: false,
+  wizardDevice: null,
+  wizardJob: null,
+  jobRequest: "",
+  jobNotice: "",
+  jobConfirmation: "",
   criticalAction: null,
 };
 
@@ -67,6 +99,7 @@ function initialize() {
     const tab = event.target.closest("[data-device-tab]");
     if (!tab) return;
     event.preventDefault();
+    if (state.selectedDeviceId !== tab.dataset.deviceTab) clearSecrets(elements.devicePanel);
     state.selectedDeviceId = tab.dataset.deviceTab;
     state.panelHoldKey = "";
     if (state.selectedDeviceId === ADD_DEVICE_ID) resetWizard();
@@ -92,9 +125,12 @@ async function refresh(quiet = false) {
       fetchJson("/belabox/api/telemetry"),
       fetchJson("/belabox/api/logs"),
     ]);
+    const initial = !state.status;
     state.status = status;
     state.telemetry = telemetry;
     state.logs = logs;
+    // Reopen the active checklist before rendering unrelated device warnings.
+    if (initial) await resumeInstall();
     normalizeSelection();
     render();
     window.FrameFeedback.clearIssue("connection", { notify: "Belabox Manager reconnected." });
@@ -126,22 +162,40 @@ function normalizeSelection() {
 function render() {
   if (!state.status) return;
   const devices = pairedDevices();
-  elements.deviceTabs.innerHTML = renderDeviceTabs(devices);
+  const tabs = renderDeviceTabs(devices);
+  if (state.renderedTabs !== tabs) {
+    elements.deviceTabs.innerHTML = tabs;
+    state.renderedTabs = tabs;
+  }
   elements.deviceTabs.hidden = state.selectedDeviceId === ADD_DEVICE_ID;
   const panelKey = state.selectedDeviceId;
+  if (elements.devicePanel.dataset.panelKey !== panelKey && !elements.deviceTabs.hidden) {
+    const active = elements.deviceTabs.querySelector('[aria-selected="true"]');
+    if (active) {
+      const { left, right } = active.getBoundingClientRect();
+      const bar = elements.deviceTabs.getBoundingClientRect();
+      elements.deviceTabs.scrollLeft += Math.min(0, left - bar.left) + Math.max(0, right - bar.right);
+    }
+  }
   const shouldRenderPanel = elements.devicePanel.dataset.panelKey !== panelKey || (!state.panelLocked && !panelRenderHeld(panelKey));
   if (shouldRenderPanel) {
+    const focused = document.activeElement;
+    const section = focused?.matches("summary") && focused.closest("[data-panel-key]")?.dataset.panelKey === panelKey
+      ? focused.parentElement.dataset.section : null;
     rememberCurrentDetailsState();
     elements.devicePanel.dataset.panelKey = panelKey;
     elements.devicePanel.innerHTML = panelKey === ADD_DEVICE_ID
       ? renderAddDeviceWizard(devices.length === 0)
       : renderDevicePanel(panelKey);
-    elements.devicePanel.dataset.advancedView = String(state.advancedView);
     restoreFormDraft();
     restoreDetailsState();
+    if (section) elements.devicePanel.querySelector(`details[data-section="${section}"] > summary`)?.focus({ preventScroll: true });
   }
   const issues = (state.status.issues || []).join("\n\n");
-  if (issues) {
+  // The wizard reports only the requirements for the selected features.
+  if (panelKey === ADD_DEVICE_ID) {
+    window.FrameFeedback.clearIssue("manager-configuration");
+  } else if (issues) {
     window.FrameFeedback.issue("manager-configuration", {
       message: issues, tone: "warning", summary: "Belabox needs attention", target: "#device-panel .panel-head .panel-actions",
     });
@@ -164,121 +218,193 @@ function renderDeviceTabs(devices) {
 }
 
 function renderAddDeviceWizard(isEmpty) {
-  const step = Math.max(0, Math.min(WIZARD_STEPS.length - 1, state.wizardStep));
+  const editing = state.wizardDevice;
+  const job = state.wizardJob;
+  const caption = job?.device_id || editing?.display_name || (isEmpty ? "First Belabox" : "New Belabox");
+  const page = job ? renderInstallJob(job) : [
+    wizardWelcomeStep, wizardConnectStep, wizardFeaturesStep, wizardPhotoStep, wizardInstallStep,
+  ][state.wizardStep]();
   return `<div class="panel-head wizard-head">
       <div>
-        <p class="eyebrow">${isEmpty ? "First Belabox" : "New Belabox"}</p>
-        <h2>Belabox Manager Agent Installation Wizard</h2>
+        <p class="eyebrow">${escapeHtml(caption)}</p>
+        <h2>${job ? "Agent installation" : editing ? "Manage Belabox Agent" : "Connect a Belabox"}</h2>
       </div>
       <div class="panel-actions">
-        ${isEmpty ? "" : `<button class="secondary" type="button" data-wizard-cancel>Cancel</button>`}
+        ${isEmpty || job ? "" : '<button class="secondary" type="button" data-wizard-cancel>Cancel</button>'}
         <span class="pill ${hybridReady() ? "online" : "warn"}">${hybridReady() ? "Hybrid ready" : "Hybrid required"}</span>
       </div>
     </div>
-    <form id="device-wizard" class="wizard ${state.wizardInstalling ? "installing" : ""}" data-wizard-step="${step}">
-      <nav class="wizard-steps" aria-label="Installation steps">
-        ${WIZARD_STEPS.map((label, index) => `<span class="${index === step ? "active" : index < step ? "done" : ""}"${index === step ? ' aria-current="step"' : ""}>${index + 1}. ${escapeHtml(label)}</span>`).join("")}
-      </nav>
-      ${wizardStepMarkup(step)}
+    <form id="device-wizard" class="wizard" data-wizard-step="${state.wizardStep}">
+      ${job ? "" : `<nav class="wizard-steps" aria-label="Installation steps">${wizardStepLabels()}</nav>`}
+      ${page}
+      ${job ? "" : '<p id="pair-output" role="status" class="wizard-feedback" hidden></p>'}
     </form>`;
 }
 
-function wizardStepMarkup(step) {
-  if (step === 0) return wizardWelcomeStep();
-  if (step === 1) return wizardFtpStep();
-  if (step === 2) return wizardTransferStep();
-  return wizardInstallStep();
+function wizardStepLabels() {
+  return WIZARD_STEPS.map((label, index) => ({ label, index }))
+    .filter(({ index }) => index !== 3 || wizardDraftChecked("setup-ftp-enabled"))
+    .map(({ label, index }, number) => `<span class="${index === state.wizardStep ? "active" : index < state.wizardStep ? "done" : ""}"${index === state.wizardStep ? ' aria-current="step"' : ""}>${number + 1}. ${escapeHtml(label)}</span>`)
+    .join("");
 }
 
 function wizardWelcomeStep() {
-  const hybrid = hybridReady();
-  const checked = state.wizardSshCheckKey && state.wizardSshCheckKey === sshCheckKey();
   return `<section class="wizard-step">
-      <h3>Welcome to the Belabox Manager Agent Installation Wizard</h3>
-      <p>FRAME installs a small Belabox agent that connects back through your Hybrid tunnel, enables the remote encoder page, publishes live device health, and can manage stream-safe photo transfer.</p>
-      <div class="wizard-callouts">
-        ${statusTile("Remote Control", "Belabox UI relay", "good")}
-        ${statusTile("Photo Agent", "Camera FTP intake", "neutral")}
-        ${statusTile("Stream Safety", "Capped uploads", "neutral")}
-        ${statusTile("Maintenance", "Repair/uninstall", "neutral")}
-      </div>
-      <p class="hint ${hybrid ? "" : "warn-text"}">${hybrid ? "Hybrid mode is active. Enter local-network SSH credentials for this one-time install." : "Hybrid mode is required before a Belabox can reach FRAME remotely. Switch the stack to Hybrid, then return here."}</p>
-      <div class="form-grid">
-        <label>Belabox local host/IP<input id="pair-host" name="host" required autocomplete="off" value="${escapeAttr(wizardDraftValue("pair-host"))}"></label>
-        <label>SSH port<input id="pair-port" name="port" type="number" min="1" max="65535" value="${escapeAttr(wizardDraftValue("pair-port", 22))}"></label>
-        <label>SSH username<input id="pair-user" name="user" required autocomplete="username" value="${escapeAttr(wizardDraftValue("pair-user", "user"))}"></label>
-        <label>Device name<input id="pair-display-name" name="display_name" required maxlength="64" placeholder="Studio Belabox" value="${escapeAttr(wizardDraftValue("pair-display-name"))}"></label>
-        <label>Password<input id="pair-password" name="password" type="password" required autocomplete="current-password"></label>
-        <label class="check-row"><input id="remember-ssh" name="remember_ssh" type="checkbox" ${wizardDraftChecked("remember-ssh") ? "checked" : ""} ${sshCredentialSaveEnabled() ? "" : "disabled"}>Save encrypted SSH login for repair</label>
-        <label class="check-row"><input id="enable-ssh-on-boot" name="enable_ssh_on_boot" type="checkbox" ${wizardDraftChecked("enable-ssh-on-boot") ? "checked" : ""}>Enable SSH on boot</label>
-        <label class="check-row"><input id="install-diagnostics" name="install_diagnostics" type="checkbox" ${wizardDraftChecked("install-diagnostics") ? "checked" : ""}>Install network diagnostics tools</label>
-      </div>
-      <p class="hint">${sshCredentialSaveEnabled() ? "Saved SSH is used for repair, updates, and clean uninstall." : "Encrypted SSH save is disabled until BELABOX_SSH_CREDENTIAL_KEY is configured."}</p>
-      <div class="actions wizard-actions">
-        <button id="check-ssh" type="button" data-wizard-check-ssh ${hybrid ? "" : "disabled"}>${checked ? "SSH Checked" : "Test SSH & Continue"}</button>
-      </div>
-      <pre id="pair-output">${checked ? `SSH check passed for ${escapeHtml(state.wizardSshCheckResult?.device_id || "device")}.` : "Waiting for SSH check."}</pre>
+      <h3>Before you begin</h3>
+      <p>The core agent lets you open your encoder remotely and check device health. Photo transfer and network tests are optional.</p>
+      ${hybridReady() ? "" : '<p class="warning-list">Enable Hybrid access and configure a public hostname in FRAME Setup before connecting this device.</p>'}
+      <ol class="wizard-guide">
+        <li><strong>Find the local address.</strong> Open your Belabox dashboard on the same network as FRAME. Note the device IP address or hostname.</li>
+        <li><strong>Start SSH.</strong> Open <b>Advanced / developer</b> in the dashboard. Choose <b>Start SSH server</b> if it is stopped.</li>
+        <li><strong>Get your SSH login.</strong> Note the username next to <b>SSH password</b>. Choose <b>Show</b> or use your own SSH password if you set one.</li>
+      </ol>
+      <p class="hint">SSH gives FRAME local access for setup and maintenance. Nothing is installed until you confirm on the review page.</p>
+      <div class="actions wizard-actions"><button type="submit" ${hybridReady() ? "" : "disabled"}>Next</button></div>
     </section>`;
 }
 
-function wizardFtpStep() {
+function wizardConnectStep() {
+  const editing = state.wizardDevice;
+  const saved = editing && savedSshCredential(editing.device_id);
   return `<section class="wizard-step">
-      <h3>Belabox FTP Photo Agent</h3>
-      <p>The Photo Agent gives cameras a Belabox-local FTP login, then forwards finished photos to FRAME. Use this when your camera already sends to the Belabox and you want FRAME to receive the same files.</p>
-      <label class="check-row"><input id="setup-ftp-enabled" name="setup_ftp" type="checkbox" ${wizardDraftChecked("setup-ftp-enabled") ? "checked" : ""}>Enable Belabox FTP Photo Agent</label>
-      <p class="hint">The external host/IP and port should be the public or forwarded address that reaches the FRAME FTP server.</p>
+      <h3>Connect to your Belabox</h3>
+      <p>Next checks your login and looks for an installed agent. No changes will be made.</p>
       <div class="form-grid">
-        <label>FRAME FTP external host/IP<input id="ftp-target-host" name="target_host" value="${escapeAttr(wizardDraftValue("ftp-target-host", ftpDefaultHost()))}"></label>
-        <label>FRAME FTP external port<input id="ftp-target-port" name="target_port" type="number" min="1" max="65535" value="${escapeAttr(wizardDraftValue("ftp-target-port", state.status.ftp_connector?.target_port || 2121))}"></label>
-        <label>Belabox FTP Photo Agent Login username<input id="camera-ftp-user" name="camera_username" value="${escapeAttr(wizardDraftValue("camera-ftp-user", state.status.ftp_connector?.camera_username || "framecam"))}"></label>
-        <label>Belabox FTP Photo Agent Login password<input id="camera-ftp-password" name="camera_password" type="password" autocomplete="new-password" placeholder="Generate if blank"></label>
+        <label>Device name<input id="pair-display-name" name="display_name" required maxlength="64" placeholder="Studio Belabox" ${editing ? "readonly" : ""}></label>
+        <label>Local IP address or hostname<input id="pair-host" name="host" required autocomplete="off" placeholder="192.168.1.25"></label>
+        <label>SSH username<input id="pair-user" name="user" required autocomplete="username" value="user"></label>
+        <label>SSH password<input id="pair-password" name="password" type="password" ${saved ? 'placeholder="Leave blank to use the saved login"' : 'required'} autocomplete="current-password"></label>
       </div>
+      <details class="nested-details">
+        <summary>Connection options</summary>
+        <div class="form-grid">
+          <label>SSH port<input id="pair-port" name="port" type="number" min="1" max="65535" value="22" required></label>
+          ${sshCredentialSaveEnabled() ? '<label class="check-row"><input id="remember-ssh" name="remember_ssh" type="checkbox">Save encrypted SSH login for maintenance</label>' : ""}
+          <label class="check-row wide"><input id="enable-ssh-on-boot" name="enable_ssh_on_boot" type="checkbox">Keep SSH enabled after a restart</label>
+        </div>
+      </details>
       ${wizardNavButtons()}
     </section>`;
 }
 
-function wizardTransferStep() {
-  const chunkSize = Number(state.status.chunk_upload?.chunk_size_bytes || 4194304);
-  const chunkSizeMax = Math.min(8388608, Math.max(262144, chunkSize));
-  const parallel = Number(state.status.chunk_upload?.chunk_parallel_uploads || 1);
-  const uploadKbps = Number(state.status.chunk_upload?.chunk_upload_kbps || 0);
-  const uploadUncapped = wizardDraftChecked("photo-upload-uncapped", uploadKbps <= 0);
+function versionLabel(value) {
+  return value ? `v${String(value).replace(/^v/, "")}` : "Unknown";
+}
+
+function agentPlan(check) {
+  const installed = check.installed ? versionLabel(check.installed_version) : "Not installed";
+  const available = versionLabel(check.bundled_version);
+  const action = { install: "Install", update: "Update", repair: "Repair", newer: "Downgrade", unknown: "Replace" }[check.operation] || "Replace";
+  const confirm = check.operation === "newer" || check.operation === "unknown";
+  return { installed, available, action, confirm };
+}
+
+function wizardFeaturesStep() {
+  const plan = agentPlan(state.wizardSshCheckResult);
+  const existing = ftpConnector(wizardDeviceId());
   return `<section class="wizard-step">
-      <h3>Stream Safe Photo Transfer</h3>
-      <p>This sends processed photos through the Hybrid tunnel instead of requiring FTP port forwarding. Use a capped preset while live so photo uploads do not starve SRTLA bitrate recovery.</p>
-      <label class="check-row"><input id="setup-chunk-enabled" name="setup_chunk" type="checkbox" ${wizardDraftChecked("setup-chunk-enabled") ? "checked" : ""}>Enable Stream Safe Photo Transfer</label>
-      <div class="preset-row" aria-label="Transfer presets">
-        ${Object.entries(TRANSFER_PRESETS).map(([key, preset]) => `<button class="preset-button" type="button" data-wizard-preset="${escapeAttr(key)}"><strong>${escapeHtml(preset.label)}</strong><span>${escapeHtml(presetSummary(preset))}</span></button>`).join("")}
+      <h3>Choose features</h3>
+      <div class="agent-card">
+        <div><strong>Core Agent · Required</strong><span>Remote control and device health</span></div>
+        <dl>${rows([["Installed", plan.installed], ["Available in FRAME", plan.available]])}</dl>
+        <span class="pill ${plan.confirm ? "warn" : "online"}">${plan.action}</span>
       </div>
-      <div class="form-grid slider-grid">
-        ${sliderControl("photo-chunk-size", "chunk_size_bytes", "Chunk size", 262144, chunkSizeMax, 262144, chunkSize, formatChunkSize)}
-        ${sliderControl("photo-chunk-parallel", "chunk_parallel_uploads", "Parallel uploads", 1, 4, 1, parallel, (value) => `${value} connection${Number(value) === 1 ? "" : "s"}`)}
-        <label class="check-row wide"><input id="photo-upload-uncapped" name="upload_uncapped" type="checkbox" ${uploadUncapped ? "checked" : ""}>Uncapped upload</label>
-        ${sliderControl("photo-chunk-kbps", "chunk_upload_kbps", "Upload cap", 64, 50000, 64, uploadKbps > 0 ? uploadKbps : 2000, formatUploadCap, uploadUncapped, "Uncapped")}
+      <p>Optional features can be added later. Existing features stay in place unless you choose to reconfigure them.</p>
+      <label class="check-row feature-option"><input id="setup-ftp-enabled" type="checkbox">
+        <span><strong>${existing ? "Reconfigure" : "Install"} Photo Transfer</strong>Receive photos from a camera over local FTP and send them to FRAME.</span>
+      </label>
+      <label class="check-row feature-option"><input id="install-diagnostics" type="checkbox">
+        <span><strong>Install network diagnostics</strong>Add tools for testing your network connection.</span>
+      </label>
+      ${wizardNavButtons()}
+    </section>`;
+}
+
+function deliveryMode(connector, ftp) {
+  if (!connector) return "chunked_https";
+  return ftp?.transfer_mode || ftp?.transport || connector.transfer_mode || "direct_ftp";
+}
+
+function deliverySelect(mode) {
+  return `<label class="wide">Send photos using
+      <select id="delivery-method" name="transfer_mode">
+        <option value="chunked_https" ${mode === "chunked_https" ? "selected" : ""}>FRAME Chunked Relay (recommended)</option>
+        <option value="direct_ftp" ${mode === "direct_ftp" ? "selected" : ""}>Direct FTP</option>
+      </select>
+    </label>`;
+}
+
+function directFtpFields(connector, mode) {
+  return `<fieldset class="form-grid wide wizard-destination" data-destination="direct_ftp" ${mode === "direct_ftp" ? "" : "hidden disabled"}>
+      <legend>FRAME FTP server</legend>
+      <p class="hint wide">Use an address and port the Belabox can reach. FRAME must have FTP credentials configured.</p>
+      <label>FTP host or IP address<input id="ftp-target-host" name="target_host" value="${escapeAttr(ftpTargetHost(connector))}" required></label>
+      <label>FTP port<input id="ftp-target-port" name="target_port" type="number" min="1" max="65535" value="${escapeAttr(connector?.target_port || state.status.ftp_connector?.target_port || 2121)}" required></label>
+    </fieldset>`;
+}
+
+function wizardPhotoStep() {
+  const connector = ftpConnector(wizardDeviceId());
+  const ftp = liveDevice(wizardDeviceId())?.telemetry?.ftp_upload;
+  const mode = wizardDraftValue("delivery-method", deliveryMode(connector, ftp));
+  const chunkSizeMax = Math.min(8388608, Math.max(262144, Number(state.status.chunk_upload?.chunk_size_bytes || 4194304)));
+  const defaults = TRANSFER_PRESETS.protect;
+  const uncapped = wizardDraftChecked("photo-upload-uncapped");
+  return `<section class="wizard-step">
+      <h3>Photo transfer</h3>
+      <p>Use this login on your camera to send photos to the Belabox. You can view the password after setup in Photo Transfer.</p>
+      <div class="form-grid">
+        <label>Camera FTP username<input id="camera-ftp-user" name="camera_username" value="${escapeAttr(connector?.camera_username || state.status.ftp_connector?.camera_username || "framecam")}" required></label>
+        <label>Camera FTP password<input id="camera-ftp-password" name="camera_password" type="password" minlength="5" maxlength="128" autocomplete="new-password" placeholder="${connector ? "Leave blank to keep current" : "Leave blank to generate"}"></label>
+        ${deliverySelect(mode)}
+        ${directFtpFields(connector, mode)}
       </div>
-      <p class="hint">Protect Stream is safest. Fast is uncapped and can cause stream bitrate dips on limited uplinks.</p>
+      <fieldset class="wizard-destination" data-destination="chunked_https" ${mode === "chunked_https" ? "" : "hidden disabled"}>
+        <legend>Stream protection</legend>
+        <p class="hint">Chunked Relay uses your Hybrid connection and FRAME Photo Upload. No FRAME FTP server is required.</p>
+        <div class="preset-row" aria-label="Transfer presets">
+          ${Object.entries(TRANSFER_PRESETS).map(([key, preset]) => `<button class="preset-button" type="button" data-wizard-preset="${escapeAttr(key)}"><strong>${escapeHtml(preset.label)}</strong><span>${escapeHtml(presetSummary(preset))}</span></button>`).join("")}
+        </div>
+        <p class="hint">Protect Stream limits upload speed while live. Fast can reduce streaming quality.</p>
+        <details class="nested-details"><summary>Customize bandwidth and connections</summary>
+          <div class="form-grid slider-grid">
+            ${sliderControl("photo-chunk-size", "chunk_size_bytes", "Chunk size", 262144, chunkSizeMax, 262144, Math.min(chunkSizeMax, defaults.chunk_size_bytes), formatChunkSize)}
+            ${sliderControl("photo-chunk-parallel", "chunk_parallel_uploads", "Parallel uploads", 1, 4, 1, defaults.chunk_parallel_uploads, value => `${value} connection${value === 1 ? "" : "s"}`)}
+            <label class="check-row wide"><input id="photo-upload-uncapped" name="upload_uncapped" type="checkbox" ${uncapped ? "checked" : ""}>Uncapped upload</label>
+            ${sliderControl("photo-chunk-kbps", "chunk_upload_kbps", "Upload cap", 64, 50000, 1, defaults.chunk_upload_kbps, formatUploadCap, uncapped, "Uncapped")}
+          </div>
+        </details>
+      </fieldset>
       ${wizardNavButtons()}
     </section>`;
 }
 
 function wizardInstallStep() {
-  const summary = wizardSummary();
+  const check = state.wizardSshCheckResult;
+  const plan = agentPlan(check);
+  const photo = wizardDraftChecked("setup-ftp-enabled") && photoOptions();
+  const direct = photo?.transfer_mode === "direct_ftp";
+  const saved = savedSshCredential(check.device_id);
   return `<section class="wizard-step">
-      <div class="install-summary">
-        <h3>Install Belabox Agent</h3>
-        <p>FRAME will test SSH again, create device control credentials, install or repair the Belabox agent, then run the selected photo setup steps. Repair reuses the same path and refreshes the agent without removing your saved device unless you uninstall it.</p>
-        <p class="hint">Uninstall is available from the device Advanced panel after install. It disables FRAME services on the Belabox and archives the local agent folder unless purge is explicitly requested.</p>
-        <dl>${rows(summary.rows)}</dl>
-        ${summary.warnings.length ? `<div class="warning-list">${summary.warnings.map((warning) => `<p>${escapeHtml(warning)}</p>`).join("")}</div>` : ""}
-      </div>
-      <div class="install-progress">
-        <h3>Installing</h3>
-        <progress id="install-progress" max="100" value="0"></progress>
-        <pre id="pair-output">Ready to install.</pre>
-      </div>
+      <h3>Review your installation</h3>
+      <dl>${rows([
+        ["Device", wizardDraftValue("pair-display-name")],
+        ["SSH login", `${wizardDraftValue("pair-user")}@${wizardDraftValue("pair-host")}:${wizardDraftValue("pair-port")}`],
+        ["Installed agent", plan.installed],
+        ["Available in FRAME", plan.available],
+        ["Core Agent", `${plan.action} agent and start on boot`],
+        ["Diagnostics", wizardDraftChecked("install-diagnostics") ? "Install network tools" : "No change"],
+        ["Photo transfer", !photo ? "No change" : direct ? `Direct FTP · ${photo.target_host}:${photo.target_port}` : `Chunked Relay · ${presetSummary(photo)}`],
+        ...(photo ? [["Camera FTP login", `${photo.camera_username} · port ${state.status.ftp_connector?.camera_port || 2121}`]] : []),
+        ["SSH on boot", wizardDraftChecked("enable-ssh-on-boot") ? "Enable" : "No change"],
+        ["Maintenance login", wizardDraftChecked("remember-ssh") ? "Save encrypted" : saved ? "Keep saved login" : "Do not save"],
+      ])}</dl>
+      <p class="hint">FRAME will install missing dependencies, start the core service and check its connection before setting up optional features.</p>
+      <p class="hint">You can stop between steps. Rollback restores FRAME agent files and services. System packages stay installed.</p>
+      ${plan.confirm ? `<label class="check-row warning-list"><input type="checkbox" id="allow-replace" required>${check.operation === "newer" ? "This agent is newer than the copy in FRAME." : "FRAME could not verify the installed version."} I agree to replace it with ${escapeHtml(plan.available)}.</label>` : ""}
       <div class="actions wizard-actions final">
         <button type="button" class="secondary" data-wizard-back>Back</button>
-        <button id="pair-device" class="install-action" type="submit">Install</button>
+        <button id="pair-device" class="install-action" type="submit">Finish and ${plan.action.toLowerCase()}</button>
       </div>
     </section>`;
 }
@@ -286,7 +412,7 @@ function wizardInstallStep() {
 function wizardNavButtons() {
   return `<div class="actions wizard-actions">
     <button type="button" class="secondary" data-wizard-back>Back</button>
-    <button type="button" data-wizard-next>Continue</button>
+    <button type="submit" ${state.wizardStep === 1 ? 'id="check-ssh"' : ""}>Next</button>
   </div>`;
 }
 
@@ -314,7 +440,12 @@ function renderDevicePanel(deviceId) {
   const chunkParallel = Number(ftp.chunk_parallel_uploads ?? state.status.chunk_upload?.chunk_parallel_uploads ?? 1);
   const chunkUploadKbps = Number(ftp.chunk_upload_kbps ?? state.status.chunk_upload?.chunk_upload_kbps ?? 0);
   const uploadUncapped = chunkUploadKbps <= 0;
-  const chunkRelayEnabled = ftp.transfer_mode === "chunked_https" || ftp.transport === "chunked_https";
+  const setupMode = deliveryMode(connector, ftp);
+  const chunkRelayEnabled = setupMode === "chunked_https";
+  const hasPhotos = Boolean(connector || photoTelemetryReady);
+  const canAdjustPhotos = Boolean(live?.online && photoTelemetryReady);
+  const needsDirectSetup = !connector || (connector.transfer_mode === "chunked_https" && chunkRelayEnabled);
+  const deliveryLabel = chunkRelayEnabled ? "Chunked Relay" : "Direct FTP";
   const processingBaseline = JSON.stringify({
     enabled: processing.enabled,
     long_edge_px: resizeEnabled ? processing.long_edge_px : 0,
@@ -346,18 +477,21 @@ function renderDevicePanel(deviceId) {
     ["system", "System"],
   ];
   const slowdown = slowdownSummary(live, connector, ftp, preprocess, egress, chunkUploadKbps);
-  const setupButtonLabel = connector ? "Repair Agent" : "Install Photo Agent";
+  const setupButtonLabel = connector ? "Repair Photo Agent" : "Install Photo Agent";
   const agentInstallReady = hybridReady();
   const displayName = provisioned?.display_name || deviceId;
   const bundledAgentVersion = state.status.agent?.bundled_version || "";
-  // ponytail: installed agents come from this manager; compare semver when rollback support is added.
-  const updateAvailable = Boolean(live?.agent_version && bundledAgentVersion && live.agent_version !== bundledAgentVersion);
+  const updateAvailable = live?.agent_version && bundledAgentVersion &&
+    /^\d+\.\d+\.\d+$/.test(live.agent_version) && /^\d+\.\d+\.\d+$/.test(bundledAgentVersion) &&
+    bundledAgentVersion.localeCompare(live.agent_version, "en", { numeric: true }) > 0;
   const queueResetAvailable = Boolean(live?.online && live.agent_version === bundledAgentVersion);
-  const agentHealth = !live?.last_heartbeat_at ? "Waiting for heartbeat" : live.online ? "Healthy" : "Offline";
+  const agentHealth = live?.online ? "Online" : "Offline";
+  const reportedVersion = live?.agent_version ? versionLabel(live.agent_version) : "Unknown";
+  const lastSeen = live?.last_heartbeat_at ? formatAge(live.last_heartbeat_at) : "No recent report";
   const transferResult = transferResultNotice(ftp, framePipeline);
-  const transferState = transferResult?.state === "published"
-    ? "Published"
-    : transferResult?.state === "failed" ? "Needs attention" : friendlyTransferState(ftp, connector);
+  const transferState = !hasPhotos ? "Optional" : !live?.online ? "Offline" : !photoTelemetryReady ? "Waiting for agent"
+    : transferResult?.state === "failed" || ftp.last_error ? "Needs attention"
+    : transferResult?.state === "published" ? "Published" : friendlyTransferState(ftp, connector);
   const activeWorkspaceTab = workspaceTabs.some(([id]) => id === state.workspaceTab) ? state.workspaceTab : "overview";
   if (activeWorkspaceTab !== state.workspaceTab) {
     state.workspaceTab = activeWorkspaceTab;
@@ -368,47 +502,55 @@ function renderDevicePanel(deviceId) {
   const uploadQueue = Number(ftp.queue_count || 0);
   const uploadReady = Number(ftp.processed_count || 0);
   return `<div class="panel-head device-header">
-      <div>
-        <p class="eyebrow">Belabox</p>
-        <h2>${escapeHtml(displayName)}</h2>
-        <p class="device-id">${escapeHtml(deviceId)}</p>
+      <div class="device-heading">
+        <div class="device-title">
+          <h2>${escapeHtml(displayName)}</h2>
+          <span class="pill ${live?.online ? "online" : ""}">${agentHealth}</span>
+        </div>
+        <p class="device-caption">${live?.agent_version ? `${live.online ? "Agent" : "Last reported agent"} ${escapeHtml(reportedVersion)} · ` : ""}${live?.last_heartbeat_at ? "Last seen " : ""}${escapeHtml(lastSeen)}</p>
       </div>
       <div class="panel-actions">
-        <span class="pill ${live?.online ? "online" : ""}">${live?.online ? "Online" : "Offline"}</span>
-        <a class="icon-button link-action" href="${escapeAttr(remoteUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeAttr(displayName)} encoder remote in a new tab" title="Open ${escapeAttr(displayName)} encoder remote in a new tab">${OPEN_ICON}</a>
-        <button class="icon-button link-action advanced-only" type="button" data-copy-text="${escapeAttr(remoteUrl)}" aria-label="Copy ${escapeAttr(displayName)} encoder remote URL" title="Copy ${escapeAttr(displayName)} encoder remote URL">${COPY_ICON}</button>
-        <div class="view-mode-toggle" role="group" aria-label="Information level">
-          <button type="button" class="${state.advancedView ? "" : "active"}" data-view-mode="simple" aria-pressed="${!state.advancedView}">Simple</button>
-          <button type="button" class="${state.advancedView ? "active" : ""}" data-view-mode="advanced" aria-pressed="${state.advancedView}">Advanced</button>
-        </div>
+        <span class="link-label">Encoder remote</span>
+        <a class="icon-button link-action" href="${escapeAttr(remoteUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeAttr(displayName)} encoder remote in a new tab" title="Open encoder remote">${OPEN_ICON}</a>
+        <button class="icon-button link-action" type="button" data-copy-text="${escapeAttr(remoteUrl)}" aria-label="Copy ${escapeAttr(displayName)} encoder remote URL" title="Copy encoder link">${COPY_ICON}</button>
       </div>
     </div>
 
     <nav class="workspace-tabs" role="tablist" aria-label="Belabox tools">
-      ${workspaceTabs.map(([id, label]) => `<button type="button" role="tab" id="workspace-tab-${id}" aria-controls="workspace-pane-${id}" aria-selected="${activeWorkspaceTab === id}" tabindex="${activeWorkspaceTab === id ? "0" : "-1"}" class="workspace-tab ${activeWorkspaceTab === id ? "active" : ""}" data-workspace-tab="${id}">${label}</button>`).join("")}
+      ${workspaceTabs.map(([id, label]) => `<button type="button" role="tab" id="workspace-tab-${id}" aria-controls="workspace-pane-${id}" aria-selected="${activeWorkspaceTab === id}" tabindex="${activeWorkspaceTab === id ? "0" : "-1"}" class="workspace-tab ${activeWorkspaceTab === id ? "active" : ""}" data-workspace-tab="${id}">${sectionIcon(id)}${label}</button>`).join("")}
     </nav>
 
     <div id="workspace-pane-overview" class="workspace-pane" role="tabpanel" aria-labelledby="workspace-tab-overview" data-workspace-pane="overview" ${activeWorkspaceTab === "overview" ? "" : "hidden"}>
     <section class="workspace-section status-workspace" aria-label="Encoder overview">
-      <div class="remote-row advanced-only">
-        <span>Remote access</span>
-        <code>${escapeHtml(remoteUrl)}</code>
-      </div>
-
       <div class="encoder-strip" aria-label="Encoder status">
-        ${statusTile("Device Health", live?.online ? agentHealth : "Offline", live?.online ? "good" : "warn")}
-        ${statusTile("Remote Access", remoteBelauiStatus(remoteBelaui), remoteBelaui.state === "reachable" ? "good" : "warn")}
-        ${statusTile("Photo Transfer", transferState, connector ? "good" : "warn")}
-        ${statusTile("Stream Safety", photoTelemetryReady ? streamSafetyLabel(ftp, chunkUploadKbps) : "Waiting", photoTelemetryReady && chunkUploadKbps > 0 ? "good" : "warn")}
+        ${statusTile("Device health", live?.online ? "Healthy" : "Offline", live?.online ? "good" : "warn")}
+        ${statusTile("Remote access", live?.online ? remoteBelauiStatus(remoteBelaui) : "Offline", live?.online && remoteBelaui.state === "reachable" ? "good" : "")}
+        ${statusTile("Photo transfer", hasPhotos ? transferState : "Not set up", !hasPhotos || !canAdjustPhotos ? "" : ftp.last_error || transferResult?.state === "failed" ? "warn" : "good")}
+        ${statusTile("Stream safety", !hasPhotos ? "No photo uploads" : !canAdjustPhotos ? "Waiting" : streamSafetyLabel(ftp, chunkUploadKbps), !canAdjustPhotos ? "" : chunkRelayEnabled && chunkUploadKbps > 0 ? "good" : "warn")}
       </div>
-
-      <div class="insight-card ${slowdown.tone} ${slowdown.title === "Ready" ? "advanced-only" : ""}">
+      ${slowdown && slowdown.title !== "Ready" ? `<div class="insight-card ${slowdown.tone}">
         <div>
-          <p class="eyebrow">What is slowing things down?</p>
+          <p class="eyebrow">${!live?.online ? "Connection" : slowdown.tone === "warn" ? "What is slowing things down?" : "Photo activity"}</p>
           <h3>${escapeHtml(slowdown.title)}</h3>
         </div>
         <p>${escapeHtml(slowdown.detail)}</p>
+      </div>` : ""}
+      <div class="option-list">
+        <div class="option-row">
+          <div><h3>${sectionIcon("agent")}Core agent</h3>
+            <p class="hint">${updateAvailable ? "Agent update available." : live?.agent_version ? "Check for updates or repair your installation." : "Check the installed version over SSH."} FRAME includes ${escapeHtml(versionLabel(bundledAgentVersion))}.</p>
+          </div>
+          <button type="button" class="secondary" data-manage-agent ${agentInstallReady ? "" : "disabled"}>Manage agent</button>
+        </div>
+        <div class="option-row">
+          <div><h3>${sectionIcon("photos")}Photo Transfer</h3><p class="hint">${hasPhotos ? `Camera FTP → ${escapeHtml(deliveryLabel)}${canAdjustPhotos && chunkRelayEnabled ? " · " + escapeHtml(formatUploadCap(chunkUploadKbps)) : ""}` : "Optional. Receive camera photos over local FTP and send them to FRAME."}</p></div>
+          <button type="button" class="secondary" data-open-photos>${hasPhotos ? "Manage photos" : "Set up photos"}</button>
+        </div>
       </div>
+      <details class="nested-details" data-section="remote-details">
+        <summary>${sectionIcon("encoder")}Encoder details<span class="setting-value">Device ID and remote link</span></summary>
+        <dl>${rows([["Device ID", deviceId], ["Remote access", remoteUrl]])}</dl>
+      </details>
     </section>
     </div>
 
@@ -416,12 +558,13 @@ function renderDevicePanel(deviceId) {
     <section class="workspace-section photo-workspace" aria-labelledby="photo-transfer-title">
       <div class="workspace-heading">
         <div>
-          <p class="eyebrow">Daily controls</p>
           <h3 id="photo-transfer-title">Photo Transfer</h3>
+          <p class="hint">${hasPhotos ? `Camera FTP → ${deliveryLabel}` : "Receive photos from your camera over local FTP. Choose how the Belabox sends them to FRAME."}</p>
         </div>
-        <span class="pill ${ftp?.last_error ? "warn" : live?.online ? "online" : ""}">${escapeHtml(transferState)}</span>
+        <span class="pill ${transferState === "Needs attention" ? "warn" : canAdjustPhotos ? "online" : ""}">${escapeHtml(transferState)}</span>
       </div>
 
+      ${canAdjustPhotos ? `
       ${transferResult ? `<div class="transfer-result ${escapeAttr(transferResult.state)}" role="status"><strong>${escapeHtml(transferResult.title)}</strong><span>${escapeHtml(transferResult.detail)}</span></div>` : ""}
 
       <div class="pipeline-block">
@@ -454,26 +597,54 @@ function renderDevicePanel(deviceId) {
         </div>
       </div>
 
-      <div class="transfer-controls">
-        <div class="section-head">
-          <h3>Transfer profile</h3>
-          <span>${escapeHtml(photoTelemetryReady ? formatUploadCap(chunkUploadKbps) : "Waiting")}</span>
+      ` : hasPhotos ? `<p class="hint status-card">${live?.online ? "Waiting for the Photo Agent to report its settings." : "This device is offline."} Live progress and transfer controls appear when the Photo Agent connects.</p>` : ""}
+
+      ${hasPhotos ? `<form id="chunk-form" class="transfer-controls" data-form-baseline="${escapeAttr(transferBaseline)}">
+        <div data-relay-profile ${chunkRelayEnabled && canAdjustPhotos ? "" : "hidden"}>
+          <div class="section-head">
+            <h3>Transfer profile</h3>
+            <span data-profile-limit>${escapeHtml(formatUploadCap(chunkUploadKbps))}</span>
+          </div>
+          <div class="preset-row" aria-label="Transfer presets">
+            ${transferPresetButtons(chunkSize, chunkParallel, chunkUploadKbps, canAdjustPhotos)}
+          </div>
+          <p class="hint">Use Protect Stream while live. Fast has no upload limit and can affect your stream.</p>
         </div>
-      <div class="preset-row" aria-label="Transfer presets">
-        ${transferPresetButtons(chunkSize, chunkParallel, chunkUploadKbps, live?.online)}
-      </div>
-      <p class="hint">Protect Stream is the safest starting point while live. Fast is uncapped and can affect bitrate recovery on weak uplinks.</p>
+        <details class="nested-details" data-section="advanced-transfer">
+          <summary>${sectionIcon("transfer")}Advanced transfer settings<span class="setting-value">${canAdjustPhotos && chunkRelayEnabled ? "Bandwidth and connections" : deliveryLabel}</span><span class="pending-badge" data-pending-badge hidden>Unsaved</span></summary>
+          <fieldset class="transport-mode-switch" ${needsDirectSetup || !canAdjustPhotos ? "hidden" : ""}>
+            <legend>Delivery method</legend>
+            <span class="mode-direct">Direct FTP</span>
+            <label class="switch-control">
+              <input id="photo-transport-mode" name="transport_mode" type="checkbox" role="switch" aria-label="Use Chunked Relay" ${chunkRelayEnabled ? "checked" : ""} ${canAdjustPhotos && !needsDirectSetup ? "" : "disabled"}>
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+            <span class="mode-chunked">Chunked Relay</span>
+          </fieldset>
+          ${needsDirectSetup ? '<p class="hint">To switch to Direct FTP, configure the server in Photo Agent setup first.</p>' : ""}
+          <div data-relay-settings class="form-grid slider-grid" ${chunkRelayEnabled && canAdjustPhotos ? "" : "hidden"}>
+            ${sliderControl("photo-chunk-size", "chunk_size_bytes", "Chunk size", 262144, chunkSizeMax, 262144, chunkSize, formatChunkSize)}
+            ${sliderControl("photo-chunk-parallel", "chunk_parallel_uploads", "Parallel uploads", 1, 4, 1, chunkParallel, (value) => `${value} connection${Number(value) === 1 ? "" : "s"}`)}
+            <label class="check-row wide"><input id="photo-upload-uncapped" name="upload_uncapped" type="checkbox" ${uploadUncapped ? "checked" : ""}>Uncapped upload</label>
+            ${sliderControl("photo-chunk-kbps", "chunk_upload_kbps", "Upload cap", 64, 50000, 1, chunkUploadKbps > 0 ? chunkUploadKbps : 2000, formatUploadCap, uploadUncapped, "Uncapped")}
+          </div>
+          <p data-direct-hint class="hint" ${!chunkRelayEnabled && canAdjustPhotos ? "" : "hidden"}>Direct FTP sends photos to the configured server. Switch to Chunked Relay to set an upload cap.</p>
+          <dl>${rows([
+            ["Relay address", state.status.chunk_upload?.public_url_configured ? "Configured" : "Missing"],
+            ["Photo Upload", state.status.chunk_upload?.photo_upload_configured ? "Configured" : "Missing token"],
+            ["Upload route", ftp.egress_binding || "Waiting"],
+          ])}</dl>
+          <div class="actions">
+            <button id="refresh-photo-module" class="secondary" type="button" ${live?.online ? "" : "disabled"}>Refresh Status</button>
+          </div>
+        </details>
+        ${formCommitMarkup(displayName, canAdjustPhotos)}
+      </form>` : ""}
 
-      <dl class="transfer-summary advanced-only">${rows([
-        ["Mode", photoTelemetryReady ? friendlyTransferMode(ftp) : "Waiting"],
-        ["Upload cap", photoTelemetryReady ? formatUploadCap(chunkUploadKbps) : "Waiting"],
-        ["Preprocessor", photoTelemetryReady ? preprocess.status_text || preprocess.state || "Idle" : "Waiting"],
-        ["Upload-ready", photoTelemetryReady ? `${Number(ftp.processed_count || 0)}/${Number(preprocess.ahead || 0) || "?"}` : "Waiting"],
-        ["Resize/compress", photoTelemetryReady ? (processing.enabled ? "Enabled" : "Disabled") : "Waiting"],
-      ])}</dl>
-
+      ${canAdjustPhotos ? `
       <details class="nested-details" data-section="photo-preparation">
-        <summary>Photo preparation <span class="pending-badge" data-pending-badge hidden>Unsaved</span></summary>
+        <summary>${sectionIcon("crop")}Photo preparation<span class="setting-value">${processing.enabled ? `${resizeEnabled ? formatPixelEdge(processing.long_edge_px) : "Original size"} · JPEG ${Number(processing.jpeg_quality)}%` : "Off"}</span><span class="pending-badge" data-pending-badge hidden>Unsaved</span></summary>
+        <dl>${rows([["Processing", preprocess.status_text || preprocess.state || "Idle"], ["Ready to send", uploadReady]])}</dl>
         <form id="processing-form" class="form-grid processing-form" data-form-baseline="${escapeAttr(processingBaseline)}">
           <label class="constraint-toggle processing-master wide">
             <input id="photo-processing-enabled" name="enabled" type="checkbox" ${processing.enabled ? "checked" : ""}>
@@ -498,114 +669,91 @@ function renderDevicePanel(deviceId) {
         </form>
       </details>
 
-      <details class="nested-details advanced-only" data-section="advanced-transfer">
-        <summary>Advanced transfer settings <span class="pending-badge" data-pending-badge hidden>Unsaved</span></summary>
-        <dl>${rows([
-          ["Endpoint", state.status.chunk_upload?.public_url_configured ? "Configured" : "Missing"],
-          ["Photo stage", state.status.chunk_upload?.photo_upload_configured ? "Configured" : "Missing token"],
-          ["Chunk size", `${chunkSize} bytes`],
-          ["Parallel chunks", chunkParallel],
-          ["Egress binding", ftp.egress_binding || "Waiting"],
-        ])}</dl>
-        <form id="chunk-form" class="form-grid slider-grid" data-form-baseline="${escapeAttr(transferBaseline)}">
-          ${sliderControl("photo-chunk-size", "chunk_size_bytes", "Chunk size", 262144, chunkSizeMax, 262144, chunkSize, formatChunkSize)}
-          ${sliderControl("photo-chunk-parallel", "chunk_parallel_uploads", "Parallel uploads", 1, 4, 1, chunkParallel, (value) => `${value} connection${Number(value) === 1 ? "" : "s"}`)}
-          <label class="check-row wide"><input id="photo-upload-uncapped" name="upload_uncapped" type="checkbox" ${uploadUncapped ? "checked" : ""}>Uncapped upload</label>
-          ${sliderControl("photo-chunk-kbps", "chunk_upload_kbps", "Upload cap", 64, 50000, 64, chunkUploadKbps > 0 ? chunkUploadKbps : 2000, formatUploadCap, uploadUncapped, "Uncapped")}
-          <fieldset class="transport-mode-switch wide">
-            <legend>Transfer mode</legend>
-            <span class="mode-direct">Direct FTP</span>
-            <label class="switch-control">
-              <input id="photo-transport-mode" name="transport_mode" type="checkbox" role="switch" aria-label="Use Chunked Relay" ${chunkRelayEnabled ? "checked" : ""} ${live?.online ? "" : "disabled"}>
-              <span class="switch-track" aria-hidden="true"></span>
-            </label>
-            <span class="mode-chunked">Chunked Relay</span>
-          </fieldset>
-          <div class="actions wide">
-            <button id="refresh-photo-module" class="secondary" type="button" ${live?.online ? "" : "disabled"}>Refresh Status</button>
-          </div>
-          ${formCommitMarkup(displayName, live?.online)}
-        </form>
-      </details>
+      ` : ""}
 
-      <details class="nested-details advanced-only">
-        <summary>Agent setup</summary>
-        <dl>${rows([
-          ["FRAME target", `${connector?.target_host || state.status.ftp_connector?.target_host || "Not set"}:${connector?.target_port || state.status.ftp_connector?.target_port || 2121}`],
-          ["Camera FTP", cameraFtp.port ? `${cameraFtp.username}@Belabox:${cameraFtp.port}` : connector ? `${connector.camera_username}@Belabox:${state.status.ftp_connector?.camera_port || 2121}` : "Not installed"],
+      <details class="nested-details" data-section="agent-setup" ${hasPhotos ? "" : "open"}>
+        <summary>${sectionIcon("camera")}Photo Agent setup<span class="setting-value">${connector ? "Camera login and delivery" : "Install"}</span></summary>
+        ${connector ? `<dl>${rows([
+          ["Camera FTP", `${cameraFtp.username || connector.camera_username}@Belabox:${cameraFtp.port || state.status.ftp_connector?.camera_port || 2121}`],
           ["Managed folder", state.status.ftp_connector?.managed_upload_dir || "Agent workspace"],
         ])}</dl>
+        <div class="actions"><button id="show-ftp-password" class="secondary" type="button" aria-controls="ftp-output" aria-expanded="false">Show Camera FTP Password</button></div>
+        <pre id="ftp-output" hidden></pre>` : ""}
+        <p class="hint">Chunked Relay uses FRAME Photo Upload. Only Direct FTP needs a remote FTP server.</p>
         <form id="ftp-form" class="form-grid">
-          <label>FRAME FTP external host/IP<input id="ftp-target-host" name="target_host" value="${escapeAttr(ftpTargetHost(connector))}"></label>
-          <label>FRAME FTP port<input id="ftp-target-port" name="target_port" type="number" min="1" max="65535" value="${escapeAttr(connector?.target_port || state.status.ftp_connector?.target_port || 2121)}"></label>
+          ${deliverySelect(setupMode)}
+          ${directFtpFields(connector, setupMode)}
           <label>Camera FTP username<input id="camera-ftp-user" name="camera_username" value="${escapeAttr(connector?.camera_username || state.status.ftp_connector?.camera_username || "framecam")}"></label>
-          <label>Camera FTP password<input id="camera-ftp-password" name="camera_password" type="password" autocomplete="new-password" placeholder="${connector ? "Keep current if blank" : "Generate if blank"}"></label>
+          <label>Camera FTP password<input id="camera-ftp-password" name="camera_password" type="password" minlength="5" maxlength="128" autocomplete="new-password" placeholder="${connector ? "Keep current if blank" : "Generate if blank"}"></label>
+          ${!agentInstallReady ? '<p class="hint wide">Enable Hybrid access in FRAME Setup to install the Photo Agent.</p>'
+            : savedSsh ? '<p class="hint wide">Setup will use the SSH login saved for this device. You can change it under System → SSH Maintenance.</p>'
+            : `<fieldset class="form-grid wide wizard-destination">
+              <legend>SSH login for setup</legend>
+              <label>Local IP or hostname<input id="photo-ssh-host" value="${escapeAttr(provisioned?.host || "")}" autocomplete="off" required></label>
+              <label>SSH port<input id="photo-ssh-port" type="number" min="1" max="65535" value="22" required></label>
+              <label>SSH username<input id="photo-ssh-user" value="user" autocomplete="username" required></label>
+              <label>SSH password<input id="photo-ssh-password" type="password" autocomplete="current-password" required></label>
+            </fieldset>`}
           <div class="actions wide">
             <button id="setup-ftp-connector" type="submit" ${agentInstallReady ? "" : "disabled"} title="${agentInstallReady ? "" : "Requires FRAME Hybrid mode and public WSS access"}">${setupButtonLabel}</button>
-            ${connector ? `<button id="show-ftp-password" type="button">Show Camera FTP Password</button>` : ""}
           </div>
         </form>
-        <pre id="ftp-output">${escapeHtml(state.ftpOutputs[deviceId] || (!agentInstallReady ? "Switch FRAME to Hybrid mode with public WSS access before installing or repairing the Photo Agent." : connector ? "Agent credentials are stored internally. Repair uses saved SSH or prompts through SSH Maintenance." : "Install uses saved SSH if available. Otherwise open SSH Maintenance first."))}</pre>
+        <p id="photo-setup-output" role="status" hidden></p>
       </details>
-
-      <p class="hint">${live?.online ? "Online controls use signed commands. No SSH login required." : "Agent must be online before photo settings can be sent."}</p>
-      </div>
     </section>
     </div>
 
     ${mixerInstalled ? `<div id="workspace-pane-mixer" class="workspace-pane" role="tabpanel" aria-labelledby="workspace-tab-mixer" data-workspace-pane="mixer" ${activeWorkspaceTab === "mixer" ? "" : "hidden"}>
     <section class="workspace-section mixer-workspace" aria-labelledby="video-mixer-title">
       <div class="workspace-heading">
-        <div><p class="eyebrow">Installed service</p><h3 id="video-mixer-title">Video Mixer</h3></div>
+        <div><p class="eyebrow">IRL+ Mixer</p><h3 id="video-mixer-title">Video Mixer</h3></div>
         <span class="pill ${mixerStatusTone}">${escapeHtml(mixerStatus)}</span>
       </div>
-      <div class="agent-card">
-        <div>
-          <p class="eyebrow">IRL+ Mixer</p>
-          <strong class="${mixerReachable ? "good-text" : ""}">${escapeHtml(mixerStatus)}</strong>
-        </div>
-        <dl>${rows([
-          ["Service", mixerReachable ? "Available" : live?.online ? "Installed, not running" : "Device offline"],
-          ["Last checked", videoMixer.checked_at ? formatAge(videoMixer.checked_at) : "Waiting"],
-        ])}</dl>
-        <span class="actions">
-          <a class="icon-button link-action" href="${escapeAttr(mixerUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeAttr(displayName)} video mixer in a new tab" title="Open ${escapeAttr(displayName)} video mixer in a new tab">${OPEN_ICON}</a>
-          <button class="icon-button link-action" type="button" data-copy-text="${escapeAttr(mixerUrl)}" aria-label="Copy ${escapeAttr(displayName)} video mixer URL" title="Copy ${escapeAttr(displayName)} video mixer URL">${COPY_ICON}</button>
-        </span>
-      </div>
       <p class="hint">${mixerReachable ? "Open the mixer through FRAME from this device or a remote browser." : "The access link remains available and will reconnect when the mixer service is running."}</p>
-      <div class="remote-row advanced-only">
-        <span>Public access</span>
-        <code>${escapeHtml(mixerUrl)}</code>
+      <div class="actions">
+        <span class="link-label">Mixer remote</span>
+        <a class="icon-button link-action" href="${escapeAttr(mixerUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeAttr(displayName)} video mixer in a new tab" title="Open mixer">${OPEN_ICON}</a>
+        <button class="icon-button link-action" type="button" data-copy-text="${escapeAttr(mixerUrl)}" aria-label="Copy ${escapeAttr(displayName)} video mixer URL" title="Copy ${escapeAttr(displayName)} video mixer URL">${COPY_ICON}</button>
       </div>
+      <details class="nested-details" data-section="mixer-details">
+        <summary>${sectionIcon("mixer")}Mixer details <span class="setting-value">Service and access link</span></summary>
+        <dl>${rows([
+          ["Service", mixerReachable ? "Available" : !live?.online ? "Device offline" : mixerStatus],
+          ["Last checked", videoMixer.checked_at ? formatAge(videoMixer.checked_at) : "Waiting"],
+          ["Mixer URL", mixerUrl],
+        ])}</dl>
+      </details>
     </section>
     </div>` : ""}
 
     <div id="workspace-pane-connections" class="workspace-pane" role="tabpanel" aria-labelledby="workspace-tab-connections" data-workspace-pane="connections" ${activeWorkspaceTab === "connections" ? "" : "hidden"}>
     <section class="workspace-section connections-workspace" aria-labelledby="connections-title">
       <div class="workspace-heading">
-        <div><p class="eyebrow">Network paths</p><h3 id="connections-title">Connections</h3></div>
-        <span class="pill ${Number(egress.healthy_lane_count || 0) > 0 ? "online" : "warn"}">${Number(egress.healthy_lane_count || 0)} healthy</span>
+        <div><p class="eyebrow">Network</p><h3 id="connections-title">Available connections</h3></div>
+        <span class="pill ${live?.online && Number(egress.healthy_lane_count || 0) > 0 ? "online" : ""}">${live?.online ? escapeHtml(egressSummary(egress)) : "Offline"}</span>
       </div>
       <div class="connection-lanes">
-        <h3>Available connections</h3>
-        ${egressLaneCards(egress, ftp)}
+        ${live?.online ? egressLaneCards(egress, ftp) : '<p class="hint">Reconnect the Belabox to see its network connections.</p>'}
       </div>
-      <div class="status-card connection-summary">
+      ${hasPhotos ? `<div class="status-card connection-summary">
         <h3>Stream protection</h3>
         <dl>${rows([
-          ["Active upload lane", ftp.active_egress || "Idle"],
-          ["Safety", photoTelemetryReady ? streamSafetyLabel(ftp, chunkUploadKbps) : "Waiting"],
-          ["Upload cap", photoTelemetryReady ? formatUploadCap(chunkUploadKbps) : "Waiting"],
-          ["Transfer mode", photoTelemetryReady ? friendlyTransferMode(ftp) : "Waiting"],
+          ["Photo delivery", deliveryLabel],
+          ["Upload limit", !canAdjustPhotos ? "Waiting for agent" : chunkRelayEnabled ? formatUploadCap(chunkUploadKbps) : "Direct FTP uses no relay limit"],
+          ["Uploading on", canAdjustPhotos ? ftp.active_egress || "Idle" : "Waiting for agent"],
         ])}</dl>
-      </div>
-      <details class="nested-details advanced-only" data-section="connection-details">
-        <summary>Technical route details</summary>
+      </div>` : ""}
+      <details class="nested-details" data-section="connection-details">
+        <summary>${sectionIcon("route")}Advanced connection details <span class="setting-value">Addresses and routing</span></summary>
+        ${!live?.online ? '<p class="hint">Showing the last reported details.</p>' : ""}
         <dl>${rows([
-          ["Egress binding", ftp.egress_binding || "Waiting"],
-          ["Chunk size", formatChunkSize(chunkSize)],
-          ["Parallel uploads", `${chunkParallel}`],
+          ...(Array.isArray(egress.lanes) ? egress.lanes : []).map((lane, index) =>
+            [lane.name || lane.interface_name || friendlyLaneName(lane, index), lane.address || "Unavailable"]),
+          ...(photoTelemetryReady && chunkRelayEnabled ? [
+            ["Egress binding", ftp.egress_binding || "Waiting"],
+            ["Chunk size", formatChunkSize(chunkSize)],
+            ["Parallel uploads", chunkParallel],
+          ] : []),
           ["Last heartbeat", live?.last_heartbeat_at ? formatAge(live.last_heartbeat_at) : "Waiting"],
         ])}</dl>
       </details>
@@ -615,90 +763,82 @@ function renderDevicePanel(deviceId) {
     <div id="workspace-pane-diagnostics" class="workspace-pane" role="tabpanel" aria-labelledby="workspace-tab-diagnostics" data-workspace-pane="diagnostics" ${activeWorkspaceTab === "diagnostics" ? "" : "hidden"}>
     <section class="workspace-section diagnostics-workspace" data-section="network-diagnostics" aria-labelledby="diagnostics-title">
       <div class="workspace-heading">
-        <div><p class="eyebrow">Connection testing</p><h3 id="diagnostics-title">Network Diagnostics</h3></div>
-        <span class="pill ${diagnostics.state === "complete" ? "online" : diagnostics.state === "failed" ? "warn" : ""}">${escapeHtml(diagnosticStateLabel(diagnostics.state))}</span>
+        <div><p class="eyebrow">Diagnostics</p><h3 id="diagnostics-title">Network speed test</h3></div>
+        <span class="pill ${diagnostics.state === "complete" ? "online" : diagnosticFinished ? "warn" : ""}">${escapeHtml(diagnosticStateLabel(diagnostics.state))}</span>
       </div>
-      <p class="hint">Test each Belabox interface against the Internet or this FRAME host. Tests are uncapped and can compete with an active stream.</p>
-      ${relayProbeMarkup(relayHealth)}
-      <dl class="advanced-only">${rows([
-        ["Target", diagnosticTargetLabel(diagnostics)],
-        ["Current", diagnostics.current_interface ? `${diagnostics.current_interface} - ${diagnosticPhaseLabel(diagnostics.current_phase)}` : "Idle"],
-        ["Progress", diagnostics.bytes_total ? `${Math.round((Number(diagnostics.bytes_completed ?? diagnostics.bytes_sent ?? 0) / Number(diagnostics.bytes_total)) * 100)}%` : "None"],
-        ["Streams", diagnostics.parallel || state.status.diagnostics?.parallel_streams || 1],
-      ])}</dl>
+      <p class="hint">Tests use uncapped bandwidth in both directions and can interrupt a live stream.</p>
       <form id="speed-test-form" class="form-grid">
         <fieldset class="diagnostic-target-selector wide">
           <legend>Test destination</legend>
-          <label><input type="radio" name="diagnostic_target" value="internet" ${diagnostics.target !== "frame" ? "checked" : ""}><span><strong>External Internet</strong><small>Cloudflare edge</small></span></label>
-          <label><input type="radio" name="diagnostic_target" value="frame" ${diagnostics.target === "frame" ? "checked" : ""}><span><strong>FRAME endpoint</strong><small>This hosted FRAME device</small></span></label>
+          <label><input type="radio" name="diagnostic_target" value="internet" ${diagnostics.target !== "frame" ? "checked" : ""}><span><strong>Internet</strong><small>Cloudflare speed test</small></span></label>
+          <label><input type="radio" name="diagnostic_target" value="frame" ${diagnostics.target === "frame" ? "checked" : ""}><span><strong>FRAME</strong><small>Your FRAME server</small></span></label>
         </fieldset>
-        <label>Interface<select id="speed-test-interface" name="interface_name">${diagnosticInterfaceOptions(telemetry.network_interfaces, diagnostics.requested_interface)}</select></label>
-        ${sliderControl("speed-test-mib", "mib", "Data per direction", 1, Math.max(1, Math.floor((state.status.diagnostics?.max_upload_bytes || 67108864) / 1024 / 1024)), 1, Math.max(1, Math.round((diagnostics.bytes_per_direction || state.status.diagnostics?.upload_bytes || 8388608) / 1024 / 1024)), (value) => `${value} MiB`)}
-        <div class="wide advanced-only">${sliderControl("speed-test-parallel", "parallel", "Parallel streams", 1, 8, 1, state.status.diagnostics?.parallel_streams || 1, (value) => `${value} stream${Number(value) === 1 ? "" : "s"}`)}</div>
+        <label class="wide">Connection<select id="speed-test-interface" name="interface_name">${diagnosticInterfaceOptions(telemetry.network_interfaces, diagnostics.requested_interface)}</select></label>
+        <details class="nested-details wide" data-section="test-settings">
+          <summary>${sectionIcon("test")}Advanced test settings <span class="setting-value">Data size and parallel streams</span></summary>
+          <div class="form-grid">
+            ${sliderControl("speed-test-mib", "mib", "Data per direction", 1, Math.max(1, Math.floor((state.status.diagnostics?.max_upload_bytes || 67108864) / 1024 / 1024)), 1, Math.max(1, Math.round((diagnostics.bytes_per_direction || state.status.diagnostics?.upload_bytes || 8388608) / 1024 / 1024)), (value) => `${value} MiB`)}
+            ${sliderControl("speed-test-parallel", "parallel", "Parallel streams", 1, 8, 1, state.status.diagnostics?.parallel_streams || 1, (value) => `${value} stream${Number(value) === 1 ? "" : "s"}`)}
+          </div>
+        </details>
+        ${live?.online ? "" : '<p class="hint wide">Reconnect the Belabox to run a speed test.</p>'}
         <div class="actions wide"><button id="run-speed-test" class="install-action" type="submit" ${live?.online ? "" : "disabled"}>Run Interface Speed Test</button></div>
       </form>
-      <pre id="speed-test-output" class="diagnostic-live-output ${diagnosticFinished ? "advanced-only" : ""}">${diagnosticSummary(diagnostics)}</pre>
-      ${diagnosticResultsMarkup(diagnostics)}
+      <pre id="speed-test-output" class="diagnostic-live-output" role="status">${diagnostics.state && diagnostics.state !== "complete" ? escapeHtml(diagnosticSummary(diagnostics)) : ""}</pre>
+      ${diagnosticFinished || diagnostics.results?.length ? diagnosticResultsMarkup(diagnostics) : ""}
+      ${relayProbeMarkup(relayHealth)}
     </section>
     </div>
 
     <div id="workspace-pane-system" class="workspace-pane" role="tabpanel" aria-labelledby="workspace-tab-system" data-workspace-pane="system" ${activeWorkspaceTab === "system" ? "" : "hidden"}>
     <section class="workspace-section system-workspace" aria-labelledby="system-title">
       <div class="workspace-heading">
-        <div><p class="eyebrow">Device management</p><h3 id="system-title">System</h3></div>
-        <span class="pill ${live?.online ? "online" : "warn"}">${escapeHtml(agentHealth)}</span>
+        <h3 id="system-title">Agent and device settings</h3>
+        ${updateAvailable ? '<span class="pill warn">Agent update available</span>' : ""}
       </div>
       <div class="agent-card">
-        <div><p class="eyebrow">Installed agent</p><strong class="${live?.online ? "good-text" : ""}">${escapeHtml(agentHealth)}</strong></div>
+        <div><strong>${sectionIcon("agent")}Core agent</strong><p class="hint">${!agentInstallReady ? "Enable Hybrid access in FRAME Setup to manage this agent." : "Check the device over SSH before updating, repairing or adding features."}</p></div>
         <dl>${rows([
-          ["Version", live?.agent_version || "Waiting"],
-          ["Last heartbeat", live?.last_heartbeat_at ? formatAge(live.last_heartbeat_at) : "Never"],
+          [live?.online ? "Installed version" : "Last reported", reportedVersion],
+          ["Available in FRAME", versionLabel(bundledAgentVersion)],
         ])}</dl>
-        ${updateAvailable ? `<span class="pill warn">Agent update available: ${escapeHtml(bundledAgentVersion)}</span>` : ""}
+        <button type="button" data-manage-agent ${agentInstallReady ? "" : "disabled"}>Manage agent</button>
       </div>
-    <details class="nested-details" data-section="queue-recovery">
-      <summary>Photo queue recovery</summary>
-      <p class="hint">${queueResetAvailable ? "Archives pending photos on the Belabox while preserving transfer settings and any file currently uploading or preprocessing." : "Repair the agent to enable queue recovery."}</p>
-      <dl>${rows([
-        ["Pending", `${Number(ftp.queue_count || 0)}`],
-        ["Upload-ready", `${Number(ftp.processed_count || 0)}`],
-      ])}</dl>
-      <div class="actions"><button class="danger" type="button" data-reset-photo-queue ${queueResetAvailable ? "" : "disabled"}>Reset Photo Queue</button></div>
-    </details>
-    <details class="nested-details" data-section="ssh-maintenance">
-      <summary>SSH Maintenance</summary>
+      <div class="option-list">
+        <details class="nested-details" data-section="device-identity">
+          <summary>${sectionIcon("tag")}Device name<span class="setting-value">${escapeHtml(displayName)}</span></summary>
+          <form id="device-name-form" class="form-grid">
+            <label>Display name<input id="device-display-name" name="display_name" required maxlength="64" value="${escapeAttr(displayName)}"></label>
+            <label>Device ID<input value="${escapeAttr(deviceId)}" readonly></label>
+            <div class="actions wide"><button type="submit">Save Name</button></div>
+          </form>
+        </details>
+        <details class="nested-details" data-section="ssh-maintenance">
+          <summary>${sectionIcon("terminal")}SSH Maintenance<span class="setting-value">${savedSsh ? "Login saved" : "No saved login"}</span></summary>
       <p class="hint">SSH is only needed for agent repair, optional tool install, or reinstalling local services.</p>
       <dl>${rows([
         ["Saved login", savedSsh ? `${savedSsh.user}@${savedSsh.host}:${savedSsh.port}` : "Not saved"],
         ["Encrypted save", sshCredentialSaveEnabled() ? "Available" : "Disabled"],
       ])}</dl>
       <form id="repair-form" class="form-grid">
-        <label>Belabox local IP<input id="pair-host" name="host" required autocomplete="off" value="${escapeAttr(savedSsh?.host || "")}"></label>
+        <label>Belabox local IP<input id="pair-host" name="host" required autocomplete="off" value="${escapeAttr(savedSsh?.host || provisioned?.host || "")}"></label>
         <label>SSH port<input id="pair-port" name="port" type="number" min="1" max="65535" value="${escapeAttr(savedSsh?.port || 22)}"></label>
         <label>SSH username<input id="pair-user" name="user" required autocomplete="username" value="${escapeAttr(savedSsh?.user || "user")}"></label>
         <input id="pair-device-id" name="device_id" type="hidden" value="${escapeAttr(deviceId)}">
         <label>Password<input id="pair-password" name="password" type="password" autocomplete="current-password"></label>
         <label class="check-row wide"><input id="remember-ssh" name="remember_ssh" type="checkbox" ${sshCredentialSaveEnabled() ? "" : "disabled"}>Save encrypted SSH credential for future maintenance</label>
-        <label class="check-row wide"><input id="install-diagnostics" name="install_diagnostics" type="checkbox">Install optional network diagnostics tools</label>
-        <label class="check-row wide"><input id="enable-ssh-on-boot" name="enable_ssh_on_boot" type="checkbox">Enable SSH on boot</label>
         <div class="actions wide">
-          <button id="pair-device" type="submit" ${agentInstallReady ? "" : "disabled"} title="${agentInstallReady ? "" : "Requires FRAME Hybrid mode and public WSS access"}">Repair / Update Agent</button>
+          <button type="submit" ${agentInstallReady ? "" : "disabled"}>Review agent setup</button>
           ${savedSsh ? `<button id="forget-ssh" type="button">Forget Saved SSH</button>` : ""}
         </div>
       </form>
-      <pre id="pair-output">${agentInstallReady ? (savedSsh ? "Saved SSH can be reused for installer jobs. Enter a password or key to rotate it." : "Enter SSH credentials when an installer or repair job needs local access.") : "Switch FRAME to Hybrid mode with public WSS access before repairing the Belabox agent."}</pre>
+      <pre id="pair-output">${agentInstallReady ? (savedSsh ? "Saved SSH can be reused for installer jobs. Enter a password to use a new login." : "Enter SSH credentials when an installer or repair job needs local access.") : "Switch FRAME to Hybrid mode with public WSS access before repairing the Belabox agent."}</pre>
     </details>
-    <div class="advanced-only system-advanced">
-    <details class="nested-details" data-section="device-identity">
-      <summary>Device identity</summary>
-      <form id="device-name-form" class="form-grid">
-        <label>Display name<input id="device-display-name" name="display_name" required maxlength="64" value="${escapeAttr(displayName)}"></label>
-        <label>Device ID<input value="${escapeAttr(deviceId)}" readonly></label>
-        <div class="actions wide"><button type="submit">Save Name</button></div>
-      </form>
-    </details>
+    </div>
+    <h3>Advanced options</h3>
+    <div class="option-list">
     <details class="nested-details" data-section="telemetry">
-      <summary>Device telemetry</summary>
+      <summary>${sectionIcon("telemetry")}Device telemetry<span class="setting-value">CPU, memory, disk and temperature</span></summary>
       <dl>${rows([
         ["Hostname", telemetry.hostname || "Unknown"],
         ["Uptime", seconds(telemetry.uptime_seconds)],
@@ -710,12 +850,21 @@ function renderDevicePanel(deviceId) {
     </details>
 
     <details class="nested-details" data-section="logs">
-      <summary>Logs</summary>
-      <pre id="logs">${deviceLogs(deviceId)}</pre>
+      <summary>${sectionIcon("logs")}Logs<span class="setting-value">Recent agent activity</span></summary>
+      <pre id="logs">${escapeHtml(deviceLogs(deviceId))}</pre>
     </details>
+    </div>
 
+    <h3>Recovery and removal</h3>
+    <div class="option-list">
+    ${hasPhotos ? `<details class="nested-details" data-section="queue-recovery">
+      <summary>${sectionIcon("recovery")}Photo queue recovery<span class="setting-value">${canAdjustPhotos ? `${uploadQueue} queued · ${uploadReady} ready` : "Waiting for agent"}</span></summary>
+      <p class="hint">${!live?.online ? "Reconnect this device to manage the photo queue." : queueResetAvailable ? "Archive pending photos on this Belabox. Transfer settings and photos already processing or uploading are preserved." : "Update the core agent to enable queue recovery."}</p>
+      <div class="actions"><button class="danger" type="button" data-reset-photo-queue ${queueResetAvailable ? "" : "disabled"}>Reset Photo Queue</button></div>
+    </details>` : ""}
     <details class="nested-details danger-zone" data-section="device-removal">
-      <summary>Remove or uninstall</summary>
+      <summary>${sectionIcon("remove")}Remove or uninstall<span class="setting-value">Requires confirmation</span></summary>
+      <p class="hint">Uninstall stops the agent on this device and archives its photos and logs. Removing a device from FRAME only removes its pairing.</p>
       <div class="actions">
         <button class="danger" type="button" data-uninstall-agent="${escapeAttr(deviceId)}">Uninstall Agent</button>
         <button class="danger" type="button" data-remove-device="${escapeAttr(deviceId)}">Remove Device From FRAME</button>
@@ -738,24 +887,26 @@ function formCommitMarkup(displayName, online) {
 }
 
 async function handlePanelClick(event) {
-  const viewMode = event.target.closest("[data-view-mode]");
-  if (viewMode) return setAdvancedView(viewMode.dataset.viewMode === "advanced");
   const workspaceTab = event.target.closest("[data-workspace-tab]");
   if (workspaceTab) return selectWorkspaceTab(workspaceTab.dataset.workspaceTab);
   const cancelWizard = event.target.closest("[data-wizard-cancel]");
   if (cancelWizard) return closeWizard();
-  const backWizard = event.target.closest("[data-wizard-back]");
-  if (backWizard) return moveWizard(-1);
-  const nextWizard = event.target.closest("[data-wizard-next]");
-  if (nextWizard) return moveWizard(1);
-  const checkSsh = event.target.closest("[data-wizard-check-ssh]");
-  if (checkSsh) return checkWizardSsh(checkSsh);
+  if (event.target.closest("[data-manage-agent]")) return manageAgent(elements.devicePanel.querySelector("#repair-form"));
+  if (event.target.closest("[data-open-photos]")) {
+    selectWorkspaceTab("photos");
+    elements.devicePanel.querySelector("#workspace-tab-photos")?.focus();
+    return;
+  }
+  if (event.target.closest("[data-wizard-back]") && !state.panelLocked) return moveWizard(-1);
+  const jobAction = event.target.closest("[data-job-action]");
+  if (jobAction) return requestJobAction(jobAction.dataset.jobAction);
+  if (event.target.closest("[data-job-close]")) return finishInstall();
   const wizardPreset = event.target.closest("[data-wizard-preset]");
   if (wizardPreset) return applyWizardPreset(wizardPreset.dataset.wizardPreset);
   const copy = event.target.closest("[data-copy-text]");
   if (copy) return copyToClipboard(copy);
   const preset = event.target.closest("[data-transfer-preset]");
-  if (preset) return applyTransferPreset(preset.dataset.transferPreset, preset);
+  if (preset) return stageTransferPreset(preset.dataset.transferPreset, preset);
   const resetQueue = event.target.closest("[data-reset-photo-queue]");
   if (resetQueue) return resetPhotoQueue(resetQueue);
   const uninstall = event.target.closest("[data-uninstall-agent]");
@@ -781,6 +932,7 @@ async function handlePanelClick(event) {
 
 function handlePanelInput(event) {
   rememberFormInput(event);
+  if (event.target.form?.id === "device-wizard" && state.wizardStep === 3) updateWizardPresets();
   updateFormPendingState(event.target.closest("#processing-form, #chunk-form"));
 }
 
@@ -790,6 +942,8 @@ function handlePanelChange(event) {
   if (event.target.matches("#photo-processing-enabled, #photo-resize-enabled, #photo-size-limit-enabled")) {
     updateProcessingControls(form);
   }
+  if (event.target.matches("#setup-ftp-enabled")) elements.devicePanel.querySelector(".wizard-steps").innerHTML = wizardStepLabels();
+  if (event.target.matches("#delivery-method")) updateDestination(event.target.form);
   const uncapped = event.target.closest("#photo-upload-uncapped");
   if (uncapped) updateUploadCapControl(uncapped);
   updateFormPendingState(form);
@@ -827,18 +981,29 @@ async function runDeviceNameSubmit(event) {
 }
 
 async function runWizardSubmit(event) {
-  const form = event.target.closest("#device-wizard");
-  if (!form) return;
   event.preventDefault();
-  if (!validateWizardStep(3, form)) return;
-  await pairDevice(form, true);
+  const form = event.target;
+  if (state.panelLocked || state.wizardJob) return;
+  for (const input of form.querySelectorAll("input, select")) {
+    state.formDraft[draftKey(input)] = input.type === "checkbox" ? input.checked : input.value;
+  }
+  if (state.wizardStep === 1) return checkWizardSsh(form);
+  if (state.wizardStep === 3) {
+    const photo = photoOptions();
+    if (!photo.camera_username) return wizardFeedback(form, "Enter a camera FTP username.", true);
+    if (photo.transfer_mode === "direct_ftp" && !photo.target_host) {
+      return wizardFeedback(form, "Enter the FTP server address or choose FRAME Chunked Relay.", true);
+    }
+  }
+  if (state.wizardStep === 4) return startInstall(form);
+  moveWizard(1);
 }
 
-async function runRepairSubmit(event) {
-  const form = event.target.closest("#repair-form");
-  if (!form) return;
+function runRepairSubmit(event) {
   event.preventDefault();
-  await pairDevice(form, false);
+  manageAgent(event.target);
+  const form = elements.devicePanel.querySelector("#device-wizard");
+  if (form?.reportValidity()) form.requestSubmit();
 }
 
 async function runFtpSubmit(event) {
@@ -859,7 +1024,11 @@ async function runProcessingSubmit(event) {
   const form = event.target.closest("#processing-form");
   if (!form) return;
   event.preventDefault();
+  if (form.inert) return;
+  form.inert = true;
   const applied = await applyPhotoProcessing(form);
+  form.inert = false;
+  if (!form.isConnected) return;
   if (applied) markFormApplied(form);
   else markFormApplyFailed(form, "Photo preparation settings were not applied.");
 }
@@ -868,156 +1037,302 @@ async function runTransferSubmit(event) {
   const form = event.target.closest("#chunk-form");
   if (!form) return;
   event.preventDefault();
-  const mode = formChecked(form, "photo-transport-mode") ? "chunked_https" : "direct_ftp";
-  const applied = await applyPhotoTransport(mode, undefined, form, false, form.querySelector("[data-form-apply]"));
+  if (form.inert) return;
+  form.inert = true;
+  const applied = await applyPhotoTransport(state.selectedDeviceId, form);
+  form.inert = false;
+  if (!form.isConnected) return;
   if (applied) markFormApplied(form);
   else markFormApplyFailed(form, "Transfer settings were not applied.");
 }
 
+function showWizardStep(step) {
+  state.wizardStep = step;
+  elements.devicePanel.dataset.panelKey = "";
+  state.panelHoldKey = ADD_DEVICE_ID;
+  render();
+  elements.devicePanel.focus();
+}
+
 function moveWizard(direction) {
-  const form = elements.devicePanel.querySelector("#device-wizard");
-  if (direction > 0 && !validateWizardStep(state.wizardStep, form)) return;
-  state.wizardStep = Math.max(0, Math.min(WIZARD_STEPS.length - 1, state.wizardStep + direction));
-  state.panelHoldKey = "";
-  render();
+  let step = state.wizardStep + direction;
+  if (step === 3 && !wizardDraftChecked("setup-ftp-enabled")) step += direction;
+  if (step < 4) delete state.formDraft[`${ADD_DEVICE_ID}:device-wizard:allow-replace`];
+  showWizardStep(step);
 }
 
-function closeWizard() {
-  const devices = pairedDevices();
-  state.selectedDeviceId = readLastDeviceId() || devices[0]?.device_id || ADD_DEVICE_ID;
-  if (state.selectedDeviceId !== ADD_DEVICE_ID) writeLastDeviceId(state.selectedDeviceId);
+function manageAgent(sshForm) {
+  const device = pairedDevices().find((item) => item.device_id === state.selectedDeviceId);
+  if (!device) return;
   resetWizard();
+  state.wizardDevice = device;
+  const prefix = `${ADD_DEVICE_ID}:device-wizard:`;
+  state.formDraft[`${prefix}pair-display-name`] = device.display_name || device.device_id;
+  state.formDraft[`${prefix}pair-device-id`] = device.device_id;
+  for (const input of sshForm.querySelectorAll("input")) {
+    state.formDraft[prefix + input.id] = input.type === "checkbox" ? input.checked : input.value;
+  }
+  clearSecrets(sshForm);
+  state.selectedDeviceId = ADD_DEVICE_ID;
+  showWizardStep(1);
+}
+
+function closeWizard(deviceId) {
+  if (state.panelLocked) return;
+  const devices = pairedDevices();
+  const target = deviceId || state.wizardDevice?.device_id || readLastDeviceId();
+  state.selectedDeviceId = devices.find((device) => device.device_id === target)?.device_id || devices[0]?.device_id || ADD_DEVICE_ID;
+  writeLastDeviceId(state.selectedDeviceId);
   state.panelHoldKey = "";
+  resetWizard();
+  elements.devicePanel.dataset.panelKey = "";
   render();
 }
 
-async function checkWizardSsh(button) {
-  const form = button.closest("#device-wizard");
-  if (!validateWizardStep(0, form)) return;
-  const resetButton = setButtonBusy(button, "Checking...");
-  const output = form.querySelector("#pair-output");
-  beginCriticalAction("Testing Belabox SSH", "Opening SSH connection...");
-  state.panelLocked = true;
-  if (output) output.textContent = "Testing SSH connection...";
-  showNotice("Testing Belabox SSH...", "busy");
-  try {
-    const payload = pairPayload(form);
-    criticalActionStep("Running SSH credential check");
-    const result = await fetchJson("/belabox/api/ssh/check", postJson(payload));
-    finishCriticalAction(`SSH check passed for ${result.device_id || "Belabox"}.`, "success");
-    state.wizardSshCheckKey = sshCheckKey(form);
-    state.wizardSshCheckResult = result;
-    state.wizardStep = 1;
-    showNotice("SSH check passed.", "success", { target: "#device-wizard", key: "ssh-check" });
-    state.panelLocked = false;
-    state.panelHoldKey = "";
-    render();
-  } catch (error) {
-    failCriticalAction(`SSH check failed: ${error.message}`);
-    if (output) output.textContent = `SSH check failed: ${error.message}`;
-    showNotice(`SSH check failed: ${error.message}`, "error", { target: "#device-wizard", key: "ssh-check", summary: "SSH check failed" });
-  } finally {
-    state.panelLocked = false;
-    resetButton();
-  }
-}
-
-function validateWizardStep(step, form) {
-  if (!form) return false;
-  let valid;
-  if (step === 0) valid = validateWizardWelcome(form);
-  else if (step === 1) valid = validateWizardFtp(form);
-  else valid = step === 2 || state.wizardSshCheckKey === sshCheckKey(form) || showWizardError("Run the SSH check again before installing.");
-  if (valid) window.FrameFeedback.clearIssue(`action:${state.selectedDeviceId}:wizard-validation`);
-  return valid;
-}
-
-function validateWizardWelcome(form) {
-  if (!hybridReady()) return showWizardError("Hybrid mode is required before installing the Belabox agent.");
-  const host = form.querySelector("#pair-host")?.value.trim() || "";
-  const user = form.querySelector("#pair-user")?.value.trim() || "";
-  const password = form.querySelector("#pair-password")?.value || "";
-  const displayName = form.querySelector("#pair-display-name")?.value.trim() || "";
-  const deviceId = wizardDeviceId(form);
-  if (!host || !user || !password || !displayName) return showWizardError("Device name, Belabox host, SSH username, and SSH password are required.");
-  if (!deviceId) return showWizardError("Device name must contain at least one letter or number.");
-  if (displayNameExists(displayName)) return showWizardError(`Device name "${displayName}" already exists.`);
-  if (deviceIdExists(deviceId)) return showWizardError(`Generated device ID "${deviceId}" already exists. Choose a different device name.`);
-  if (hostExists(host)) return showWizardError(`Belabox host/IP "${host}" is already assigned to another device.`);
-  return true;
-}
-
-function validateWizardFtp(form) {
-  if (!form.querySelector("#setup-ftp-enabled")?.checked) return true;
-  const targetHost = form.querySelector("#ftp-target-host")?.value.trim() || "";
-  const cameraUser = form.querySelector("#camera-ftp-user")?.value.trim() || "";
-  if (!targetHost || !cameraUser) return showWizardError("FRAME FTP external host/IP and Belabox FTP Photo Agent Login username are required.");
-  return true;
-}
-
-function showWizardError(message) {
-  showNotice(message, "error", { target: "#device-wizard", key: "wizard-validation", summary: "Check device setup" });
-  const output = elements.devicePanel.querySelector("#pair-output");
-  if (output) output.textContent = message;
-  return false;
-}
-
-async function pairDevice(form, includeModules) {
-  const button = form.querySelector("#pair-device");
-  const feedbackDeviceId = state.selectedDeviceId;
+function wizardFeedback(form, message, error = false) {
   const output = form.querySelector("#pair-output") || elements.devicePanel.querySelector("#pair-output");
-  if (!hybridReady()) {
-    const message = "Belabox agent install and repair require FRAME Hybrid mode with public WSS access.";
-    if (output) output.textContent = message;
-    showNotice(message, "error", { target: `#${form.id}`, key: "pairing", deviceId: feedbackDeviceId });
-    return;
+  if (!output) return;
+  output.hidden = false;
+  output.textContent = message;
+  output.classList.toggle("has-error", error);
+}
+
+async function checkWizardSsh(form) {
+  const input = pairPayload(form);
+  const editing = state.wizardDevice;
+  const saved = editing && savedSshCredential(editing.device_id);
+  if (!hybridReady()) return wizardFeedback(form, "Enable Hybrid access in FRAME Setup before connecting.", true);
+  if (!input.display_name || !input.host || !input.user || (!input.password && !saved)) {
+    return wizardFeedback(form, "Enter the device name, local address and SSH login.", true);
   }
-  const resetButton = setButtonBusy(button, includeModules ? "Pairing..." : "Repairing...");
-  beginCriticalAction(includeModules ? "Installing Belabox Agent" : "Repairing Belabox Agent", "Creating SSH job...");
+  if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(input.device_id)) {
+    return wizardFeedback(form, "Use a device name with at least two characters, starting with a letter or number.", true);
+  }
+  if (!editing && (displayNameExists(input.display_name) || deviceIdExists(input.device_id) || hostExists(input.host))) {
+    return wizardFeedback(form, "That device name or address is already in FRAME. Open the existing device and choose System → Manage agent, or enter a different name and address.", true);
+  }
+  if (saved && !input.password && (input.host !== saved.host || input.user !== saved.user || Number(input.port) !== Number(saved.port))) {
+    return wizardFeedback(form, "Enter the SSH password when changing the saved address, port or username.", true);
+  }
+  const resetButton = setButtonBusy(form.querySelector("#check-ssh"), "Checking device…");
+  state.panelLocked = true;
+  form.inert = true;
+  wizardFeedback(form, "Checking SSH access and installed agent version…");
   try {
-    state.panelLocked = true;
-    state.wizardInstalling = includeModules;
-    form.classList.add("installing");
-    updateInstallProgress(5);
-    if (output) output.textContent = "Queued...";
-    showNotice("Pairing Belabox...", "busy");
-    const payload = pairPayload(form);
-    criticalActionStep("Queueing agent install/repair job");
-    const job = await fetchJson("/belabox/api/pair/jobs", postJson(payload));
-    const result = await pollPairJob(job.job_id, output);
-    updateInstallProgress(60);
-    if (output) output.textContent = `${result.device_id}: ${result.agent_status}; ${result.control_status}`;
-    if (includeModules && formChecked(form, "setup-ftp-enabled")) {
-      await setupFtpConnector(form, result.device_id, output);
-      state.panelLocked = true;
-      updateInstallProgress(80);
+    const result = await fetchJson("/belabox/api/ssh/check", postJson({ ...input, inspect_only: true }));
+    if (!result.ok || !result.operation) throw new Error("FRAME could not verify this device. Check the login and try again.");
+    if (result.installed_device_id && result.installed_device_id !== input.device_id) {
+      const id = result.installed_device_id;
+      const help = editing || deviceIdExists(id) ? "Select the matching device in FRAME." : `Use “${id}” as the device name and check again.`;
+      throw new Error(`Found agent ${versionLabel(result.installed_version)} for “${id}”. ${help} Nothing has been changed.`);
     }
-    if (includeModules && formChecked(form, "setup-chunk-enabled")) {
-      await applyPhotoTransport("chunked_https", result.device_id, form, true);
-      updateInstallProgress(95);
-    }
-    clearSecrets(form);
-    clearWizardSecrets();
-    state.selectedDeviceId = result.device_id;
-    writeLastDeviceId(result.device_id);
-    resetWizard();
-    state.panelHoldKey = "";
-    updateInstallProgress(100);
-    finishCriticalAction(result.control_status === "connected" ? "Belabox paired and online." : "Belabox paired. Waiting for its connection.", "success");
-    window.FrameFeedback.clearIssue(`action:${feedbackDeviceId}:wizard-validation`);
-    showNotice(result.control_status === "connected" ? "Belabox paired and online." : "Belabox paired. Waiting for its connection.", "success", { target: `#${form.id}`, key: "pairing", deviceId: feedbackDeviceId });
-    await refresh();
+    state.wizardSshCheckResult = result;
+    state.wizardSshCheckKey = sshCheckKey(form);
+    showWizardStep(2);
   } catch (error) {
-    failCriticalAction(`Pairing failed: ${error.message}`);
-    showNotice(`Pairing failed: ${error.message}`, "error", { target: `#${form.id}`, key: "pairing", deviceId: feedbackDeviceId, summary: "Belabox pairing failed" });
+    wizardFeedback(form, `Device check failed. ${error.message}`, true);
   } finally {
+    form.inert = false;
     state.panelLocked = false;
-    state.wizardInstalling = false;
     resetButton();
   }
 }
 
-async function setupFtpConnector(form, deviceId = state.selectedDeviceId, output = form.querySelector("#ftp-output") || elements.devicePanel.querySelector("#ftp-output")) {
+function photoOptions(form) {
+  const value = (key, fallback) => form ? formValue(form, key, fallback) : wizardDraftValue(key, fallback);
+  const mode = value("delivery-method", "chunked_https");
+  const options = {
+    transfer_mode: mode,
+    camera_username: value("camera-ftp-user", "").trim(),
+    camera_password: value("camera-ftp-password", ""),
+  };
+  if (mode === "direct_ftp") {
+    options.target_host = value("ftp-target-host", "").trim();
+    options.target_port = Number(value("ftp-target-port", 2121));
+  } else if (!form) {
+    options.chunk_size_bytes = Number(value("photo-chunk-size", TRANSFER_PRESETS.protect.chunk_size_bytes));
+    options.chunk_parallel_uploads = Number(value("photo-chunk-parallel", 1));
+    options.chunk_upload_kbps = wizardDraftChecked("photo-upload-uncapped") ? 0 : Number(value("photo-chunk-kbps", TRANSFER_PRESETS.protect.chunk_upload_kbps));
+  }
+  return options;
+}
+
+function updateDestination(form) {
+  const mode = form.querySelector("#delivery-method").value;
+  form.querySelectorAll("[data-destination]").forEach((section) => {
+    section.hidden = section.disabled = section.dataset.destination !== mode;
+  });
+}
+
+async function startInstall(form) {
+  if (!state.wizardSshCheckKey || state.wizardSshCheckKey !== sshCheckKey(form)) {
+    showWizardStep(1);
+    return wizardFeedback(elements.devicePanel, "Check your connection again before installing.", true);
+  }
+  const payload = { ...pairPayload(form), guided: true, allow_replace: formChecked(form, "allow-replace") };
+  if (wizardDraftChecked("setup-ftp-enabled")) payload.photo = photoOptions();
+  const resetButton = setButtonBusy(form.querySelector("#pair-device"), "Starting…");
+  state.panelLocked = true;
+  form.inert = true;
+  try {
+    const job = await fetchJson("/belabox/api/pair/jobs", postJson(payload));
+    beginInstallJob(job);
+  } catch (error) {
+    wizardFeedback(form, `Could not start the installation. ${error.message}`, true);
+    await resumeInstall(payload.device_id);
+  } finally {
+    form.inert = false;
+    state.panelLocked = false;
+    resetButton();
+  }
+}
+
+function jobActive(job) {
+  return job?.status === "running" || job?.status === "paused";
+}
+
+function beginInstallJob(job) {
+  clearWizardSecrets();
+  state.selectedDeviceId = ADD_DEVICE_ID;
+  state.wizardJob = job;
+  showWizardStep(4);
+  if (jobActive(job)) void pollPairJob(job.job_id);
+}
+
+async function resumeInstall(deviceId) {
+  try {
+    const { jobs } = await fetchJson("/belabox/api/pair/jobs");
+    const active = jobs.find((job) => jobActive(job) && (!deviceId || job.device_id === deviceId));
+    if (active && !state.wizardJob && (!state.wizardStep || deviceId)) beginInstallJob(active);
+  } catch {
+    // If discovery is offline, leave the current screen available.
+  }
+}
+
+function renderInstallJob(job) {
+  const steps = job.checklist || [];
+  const complete = steps.filter((step) => ["done", "skipped", "rolled_back"].includes(step.state)).length;
+  const actions = (job.actions || []).filter((key) => Object.hasOwn(JOB_ACTIONS, key));
+  const confirmation = state.jobConfirmation;
+  const actionLabels = job.recovering ? { retry: "Retry recovery", stop: "Stop recovery" } : JOB_ACTIONS;
+  const title = {
+    running: "Installation in progress", paused: "Your decision is needed", success: "Installation complete",
+    stopped: "Installation stopped", rolled_back: "Changes rolled back", error: "Installation needs attention",
+  }[job.status];
+  const stateLabel = { pending: "Waiting", running: "In progress", done: "Done", failed: "Failed", skipped: "Skipped", rolled_back: "Restored" };
+  const check = job.bundled_version ? job : state.wizardSshCheckResult || job;
+  const pendingConnection = job.status === "success" && job.result?.control_status !== "connected";
+  const prompt = {
+    rollback: "Cancel setup and restore the previous FRAME agent files and services? Installed system packages will remain.",
+    stop: job.recovering ? "Stop recovery? Some settings may still need to be restored. The backup will be kept." : "Stop setup and keep all completed changes on this device?",
+  }[confirmation];
+  return `<section class="wizard-step install-progress">
+    <div class="section-head"><h3>${title}</h3><span>${complete} of ${steps.length} steps resolved</span></div>
+    <progress aria-label="Installation progress" max="${steps.length || 1}" value="${complete}"></progress>
+    ${check.bundled_version ? `<p class="hint">Agent before setup · ${escapeHtml(check.installed_version ? versionLabel(check.installed_version) : check.operation === "install" ? "Not installed" : "Unknown")} &nbsp; / &nbsp; Available in FRAME · ${escapeHtml(versionLabel(check.bundled_version))}</p>` : ""}
+    <ol class="install-checklist">
+      ${steps.map((step) => `<li data-state="${escapeAttr(step.state)}">
+        <strong>${escapeHtml(step.label)}${step.optional ? ' <small>Optional</small>' : ""}</strong>
+        <span>${escapeHtml(stateLabel[step.state] || step.state)}</span>
+        ${step.detail && step.detail !== job.error && step.detail !== job.step ? `<p class="hint">${escapeHtml(step.detail)}</p>` : ""}
+      </li>`).join("")}
+    </ol>
+    <p class="wizard-feedback ${job.error || state.jobNotice ? "has-error" : ""}" role="status">
+      ${escapeHtml(state.jobNotice || job.error || (pendingConnection ? "Agent installed. FRAME is still waiting for a connection." : job.step))}
+    </p>
+    ${job.status === "running" && actions.length ? '<p class="hint">Stopping or rolling back waits for the active step to finish.</p>' : ""}
+    ${job.status === "paused" && actions.length ? `<p class="hint">After 15 minutes without a response, ${job.recovering ? "recovery stops and the backup stays on the device." : "setup stops and keeps the completed changes."}</p>` : ""}
+    ${job.status === "stopped" ? '<p class="hint">Completed changes were kept.</p>' : ""}
+    ${job.status === "success" && photoInstalled(job) ? '<p>Find your camera login under Photo Transfer → Photo Agent setup → Show Camera FTP Password.</p>' : ""}
+    ${job.status === "rolled_back" ? '<p class="hint">Installed system packages remain on the Belabox.</p>' : ""}
+    ${prompt ? `<p>${prompt}</p>` : ""}
+    <div class="actions">
+      ${prompt ? `<button class="secondary" type="button" data-job-action="dismiss">Go back</button>
+        <button class="danger" type="button" data-job-action="${confirmation}">${actionLabels[confirmation]}</button>` :
+        actions.map((action) => `<button type="button" data-job-action="${action}" ${state.jobRequest ? "disabled" : ""} class="${action === "rollback" ? "danger" : action === "stop" ? "secondary" : ""}">${state.jobRequest === action ? "Requesting…" : actionLabels[action]}</button>`).join("")}
+      ${!jobActive(job) || state.jobNotice ? `<button type="button" data-job-close>${job.status === "success" ? "Open device" : "Return to manager"}</button>` : ""}
+    </div>
+  </section>`;
+}
+
+function showJob(job) {
+  const form = elements.devicePanel.querySelector("#device-wizard");
+  if (!form) return;
+  if (!job.actions?.includes(state.jobConfirmation)) state.jobConfirmation = "";
+  state.wizardJob = job;
+  const focused = document.activeElement?.dataset.jobAction;
+  const markup = renderInstallJob(job);
+  if (state.jobMarkup === markup) return;
+  state.jobMarkup = markup;
+  form.innerHTML = markup;
+  if (focused) form.querySelector(`[data-job-action="${focused}"]`)?.focus({ preventScroll: true });
+}
+
+async function requestJobAction(action) {
+  const job = state.wizardJob;
+  if (!job || state.jobRequest) return;
+  if (action === "dismiss") {
+    state.jobConfirmation = "";
+    return showJob(job);
+  }
+  if (!job.actions?.includes(action)) return;
+  if (["rollback", "stop"].includes(action) && state.jobConfirmation !== action) {
+    state.jobConfirmation = action;
+    return showJob(job);
+  }
+  state.jobConfirmation = "";
+  state.jobRequest = action;
+  state.jobNotice = "";
+  showJob(job);
+  try {
+    const next = await fetchJson(`/belabox/api/pair/jobs/${encodeURIComponent(job.job_id)}/action`, postJson({ action }));
+    state.jobRequest = "";
+    showJob(next);
+  } catch (error) {
+    state.jobRequest = "";
+    state.jobNotice = `That choice could not be confirmed. ${error.message}`;
+    showJob(job);
+  }
+}
+
+async function pollPairJob(jobId) {
+  while (state.wizardJob?.job_id === jobId && jobActive(state.wizardJob)) {
+    await delay(1000);
+    const before = state.wizardJob;
+    if (before?.job_id !== jobId || !jobActive(before) || state.jobRequest) continue;
+    try {
+      const job = await fetchJson(`/belabox/api/pair/jobs/${encodeURIComponent(jobId)}`);
+      if (before !== state.wizardJob || state.jobRequest) continue;
+      state.jobNotice = "";
+      showJob(job);
+    } catch (error) {
+      if (before !== state.wizardJob || state.jobRequest) continue;
+      state.jobNotice = `Progress unavailable. Reconnecting… ${error.message}`;
+      showJob(before);
+    }
+  }
+}
+
+function photoInstalled(job) {
+  return job.checklist?.some(step => step.id === "photo" && step.state === "done");
+}
+
+async function finishInstall() {
+  const job = state.wizardJob;
+  if (!job || state.jobRequest) return;
+  if (photoInstalled(job)) {
+    for (const key of Object.keys(state.formDraft)) {
+      if (key.startsWith(`${job.device_id}:ftp-form:`) || key.startsWith(`${job.device_id}:chunk-form:`)) delete state.formDraft[key];
+    }
+  }
+  await refresh(true);
+  closeWizard(job.device_id);
+}
+
+async function setupFtpConnector(form, deviceId = state.selectedDeviceId) {
+  const output = elements.devicePanel.querySelector("#photo-setup-output");
+  output.hidden = false;
+  hideFtpCredentials();
   const button = form.querySelector("#setup-ftp-connector");
   if (!hybridReady()) {
     const message = "Photo Agent install and repair require FRAME Hybrid mode with public WSS access.";
@@ -1025,34 +1340,31 @@ async function setupFtpConnector(form, deviceId = state.selectedDeviceId, output
     showNotice(message, "error", { target: `#${form.id}`, key: "photo-agent" });
     return;
   }
-  const sshScope = form.querySelector("#pair-host") ? form : elements.devicePanel;
-  const sshPayload = pairPayload(sshScope, deviceId);
+  const sshPayload = form.querySelector("#photo-ssh-host") ? {
+    device_id: deviceId, host: formValue(form, "photo-ssh-host").trim(), port: Number(formValue(form, "photo-ssh-port")),
+    user: formValue(form, "photo-ssh-user").trim(), password: formValue(form, "photo-ssh-password"),
+  } : { device_id: deviceId };
   const resetButton = setButtonBusy(button, "Installing...");
   const ownsCriticalAction = beginCriticalAction("Installing Photo Agent", "Creating SSH job...");
   state.panelLocked = true;
   if (output) output.textContent = "Queued...";
   showNotice("Installing Photo Agent...", "busy");
   try {
-    const payload = {
-      ...sshPayload,
-      target_host: formValue(form, "ftp-target-host").trim(),
-      target_port: formValue(form, "ftp-target-port", 2121),
-      camera_username: formValue(form, "camera-ftp-user").trim(),
-      camera_password: formValue(form, "camera-ftp-password"),
-    };
+    const payload = { ...sshPayload, ...photoOptions(form) };
     criticalActionStep("Queueing Photo Agent install job");
     const job = await fetchJson("/belabox/api/ftp-connector/jobs", postJson(payload));
-    const result = await pollFtpConnectorJob(job.job_id, output);
-    const lines = ftpCredentialLines(result);
-    state.ftpOutputs[deviceId] = lines;
-    if (output) output.textContent = lines;
+    await pollFtpConnectorJob(job.job_id, output);
+    output.textContent = "Photo Agent installed. Choose Show Camera FTP Password to see your camera login.";
     clearSecrets(form);
+    clearTrackedFormDraft(form);
+    delete state.formDraft[`${deviceId}:chunk-form:photo-transport-mode`];
     if (ownsCriticalAction) finishCriticalAction("Photo Agent installed and tested.", "success");
     showNotice("Photo Agent installed and tested. Waiting for telemetry.", "success", { target: `#${form.id}`, key: "photo-agent" });
+    state.panelHoldKey = "";
     await refresh();
   } catch (error) {
     if (ownsCriticalAction) failCriticalAction(`Photo Agent setup failed: ${error.message}`);
-    if (/SSH credentials|SSH Maintenance|Saved SSH/i.test(error.message)) openSshMaintenance(error.message);
+    if (savedSshCredential(deviceId) && /SSH credentials|SSH Maintenance|Saved SSH/i.test(error.message)) openSshMaintenance(error.message);
     if (output) output.textContent = `Photo Agent setup failed: ${error.message}`;
     showNotice(`Photo Agent setup failed: ${error.message}`, "error", { target: `#${form.id}`, key: "photo-agent", summary: "Photo Agent setup failed" });
     if (!ownsCriticalAction) throw error;
@@ -1062,75 +1374,82 @@ async function setupFtpConnector(form, deviceId = state.selectedDeviceId, output
   }
 }
 
+function hideFtpCredentials() {
+  const output = elements.devicePanel.querySelector("#ftp-output");
+  const button = elements.devicePanel.querySelector("#show-ftp-password");
+  if (!output || !button) return;
+  output.textContent = "";
+  output.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+  button.textContent = "Show Camera FTP Password";
+}
+
 async function showFtpCredentials(button) {
   const deviceId = state.selectedDeviceId;
   const output = elements.devicePanel.querySelector("#ftp-output");
-  const resetButton = setButtonBusy(button, "Showing...");
+  if (!output.hidden) return hideFtpCredentials();
+  button.disabled = true;
   try {
     const result = await fetchJson(`/belabox/api/devices/${encodeURIComponent(deviceId)}/ftp-connector`);
-    const lines = ftpCredentialLines(result);
-    state.ftpOutputs[deviceId] = lines;
-    if (output) output.textContent = lines;
-    showNotice("Camera FTP credentials shown.", "success", { target: "#show-ftp-password" });
+    if (!button.isConnected || !button.closest("details").open || state.workspaceTab !== "photos" || deviceId !== state.selectedDeviceId) return;
+    output.textContent = ftpCredentialLines(result);
+    output.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    button.textContent = "Hide Camera FTP Password";
   } catch (error) {
-    if (output) output.textContent = `Could not show FTP credentials: ${error.message}`;
     showNotice(`Could not show FTP credentials: ${error.message}`, "error", { target: "#show-ftp-password", summary: "FTP credentials unavailable" });
   } finally {
-    resetButton();
+    button.disabled = false;
   }
 }
 
 function ftpCredentialLines(result) {
   return [
-    result.target_host ? `FRAME target: ${result.target_host}:${result.target_port}` : "",
+    result.transfer_mode === "chunked_https" ? "Destination: FRAME Chunked Relay" :
+      result.target_host ? `FRAME target: ${result.target_host}:${result.target_port}` : "",
     `Camera FTP: ${result.camera_ftp_username}@Belabox:${result.camera_ftp_port}`,
     `Camera FTP password: ${result.camera_ftp_password}`,
     `Managed upload folder: ${result.upload_dir}`,
   ].filter(Boolean).join("\n");
 }
 
-async function applyTransferPreset(name, button) {
-  const preset = TRANSFER_PRESETS[name];
-  if (!preset) return;
-  const resetButton = setButtonBusy(button, "Applying...");
-  showNotice(`Applying ${preset.label} preset...`, "busy");
-  try {
-    await sendPhotoCommand("photo_transport_config_set", {
-      chunk_size_bytes: preset.chunk_size_bytes,
-      chunk_parallel_uploads: preset.chunk_parallel_uploads,
-      chunk_upload_kbps: preset.chunk_upload_kbps,
-    }, state.selectedDeviceId);
-    await sendPhotoCommand("photo_transfer_mode_set", { mode: "chunked_https" }, state.selectedDeviceId);
-    showNotice(`${preset.label} preset requested.`, "success", { target: "#chunk-form", key: "photo-transfer" });
-    state.panelHoldKey = "";
-    await refresh();
-  } catch (error) {
-    showNotice(`${preset.label} preset failed: ${error.message}`, "error", { target: "#chunk-form", key: "photo-transfer", summary: "Transfer preset could not be applied" });
-  } finally {
-    resetButton();
-  }
+function stageTransferPreset(name, button) {
+  const form = button.closest("#chunk-form");
+  if (!form || !formChecked(form, "photo-transport-mode")) return;
+  setTransferPreset(form, name);
+  updateFormPendingState(form);
 }
 
-async function applyPhotoTransport(mode, deviceId = state.selectedDeviceId, source = elements.devicePanel, quiet = false, button = null) {
-  const resetButton = setButtonBusy(button, mode === "chunked_https" ? "Enabling..." : "Switching...");
-  const root = source?.querySelector ? source : elements.devicePanel;
-  const chunkSize = Number(formValue(root, "photo-chunk-size", 0));
-  const parallel = Number(formValue(root, "photo-chunk-parallel", 1));
-  const uploadKbps = formChecked(root, "photo-upload-uncapped") ? 0 : Number(formValue(root, "photo-chunk-kbps", 2000));
+function updateTransferControls(form, current) {
+  const relay = current.transfer_mode === "chunked_https";
+  const online = form.querySelector("[data-form-commit]").dataset.online === "true";
+  form.querySelector("[data-relay-profile]").hidden = !relay || !online;
+  form.querySelector("[data-relay-settings]").hidden = !relay || !online;
+  form.querySelector("[data-direct-hint]").hidden = relay || !online;
+  form.querySelector("[data-profile-limit]").textContent = formatUploadCap(current.chunk_upload_kbps);
+  const selected = selectedTransferPreset(current.chunk_size_bytes, current.chunk_parallel_uploads, current.chunk_upload_kbps);
+  form.querySelectorAll("[data-transfer-preset]").forEach(button => {
+    const active = selected === button.dataset.transferPreset;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+async function applyPhotoTransport(deviceId, form) {
+  const resetButton = setButtonBusy(form.querySelector("[data-form-apply]"), "Applying…");
+  const baseline = formBaseline(form);
+  const { transfer_mode: mode, ...settings } = trackedFormSnapshot(form);
   try {
-    if (chunkSize > 0) {
-      await sendPhotoCommand("photo_transport_config_set", {
-        chunk_size_bytes: chunkSize,
-        chunk_parallel_uploads: parallel,
-        chunk_upload_kbps: uploadKbps,
-      }, deviceId);
+    if (mode === "chunked_https" && Object.keys(settings).some(key => settings[key] !== baseline[key])) {
+      await sendPhotoCommand("photo_transport_config_set", settings, deviceId);
     }
-    await sendPhotoCommand("photo_transfer_mode_set", { mode }, deviceId);
-    if (!quiet) showNotice(`Photo transfer mode requested: ${mode === "chunked_https" ? "Chunk Relay" : "Direct FTP"}.`, "success", { target: "#chunk-form", key: "photo-transfer" });
-    else window.FrameFeedback.clearIssue(`action:${state.selectedDeviceId}:photo-transfer`);
+    if (mode !== baseline.transfer_mode) {
+      await sendPhotoCommand("photo_transfer_mode_set", { mode }, deviceId);
+    }
+    if (form.isConnected) showNotice("Transfer settings applied.", "success", { target: "#chunk-form", key: "photo-transfer", deviceId });
     return true;
   } catch (error) {
-    showNotice(`${mode === "chunked_https" ? "Chunk Relay" : "Direct FTP"} update failed: ${error.message}`, "error", { target: "#chunk-form", key: "photo-transfer", summary: "Transfer settings could not be applied" });
+    showNotice(`Transfer update failed: ${error.message}`, "error", { target: "#chunk-form", key: "photo-transfer", summary: "Transfer settings could not be applied", deviceId });
     return false;
   } finally {
     resetButton();
@@ -1235,16 +1554,6 @@ async function waitForDiagnosticCompletion(requestedAt, output) {
   return latest;
 }
 
-async function pollPairJob(jobId, output) {
-  for (;;) {
-    const job = await fetchJson(`/belabox/api/pair/jobs/${encodeURIComponent(jobId)}`);
-    renderJob(job, output);
-    if (job.status === "success") return job.result;
-    if (job.status === "error") throw new Error(job.error || "Pairing failed.");
-    await delay(1000);
-  }
-}
-
 async function pollFtpConnectorJob(jobId, output) {
   for (;;) {
     const job = await fetchJson(`/belabox/api/ftp-connector/jobs/${encodeURIComponent(jobId)}`);
@@ -1274,7 +1583,6 @@ function renderJob(job, output) {
   if (output) output.textContent = lines.join("\n");
   const pct = job.status === "success" ? 60 : job.status === "error" ? 100 : Math.min(55, 10 + (job.steps || []).length * 10);
   updateCriticalActionFromJob(job, pct);
-  updateInstallProgress(pct);
 }
 
 async function removeProvisionedDevice(button) {
@@ -1485,7 +1793,11 @@ function trackedFormSnapshot(form) {
       max_output_mb: formChecked(form, "photo-size-limit-enabled") ? Number(formValue(form, "photo-max-output", 4)) : 0,
     };
   }
-  if (form?.id === "chunk-form") {
+  if (form?.id === "chunk-form" && !formChecked(form, "photo-transport-mode")) {
+    // Hidden relay controls don't apply to a Direct FTP selection.
+    return { ...formBaseline(form), transfer_mode: "direct_ftp" };
+  }
+  if (form?.id === "chunk-form" || form?.id === "device-wizard") {
     return {
       chunk_size_bytes: Number(formValue(form, "photo-chunk-size", 1048576)),
       chunk_parallel_uploads: Number(formValue(form, "photo-chunk-parallel", 1)),
@@ -1512,7 +1824,8 @@ function updateFormPendingState(form, requestedTone = "") {
   const pending = count > 0;
   const commit = form.querySelector("[data-form-commit]");
   if (!commit) return;
-  const badge = form.closest("details")?.querySelector("[data-pending-badge]");
+  const badge = form.querySelector("[data-pending-badge]") || form.closest("details")?.querySelector("[data-pending-badge]");
+  if (form.id === "chunk-form") updateTransferControls(form, current);
   const apply = commit.querySelector("[data-form-apply]");
   const discard = commit.querySelector("[data-discard-form]");
   const title = commit.querySelector("[data-form-commit-title]");
@@ -1549,6 +1862,7 @@ function clearTrackedFormDraft(form) {
 }
 
 function markFormApplied(form) {
+  state.panelHoldKey = "";
   form.dataset.formBaseline = JSON.stringify(trackedFormSnapshot(form));
   clearTrackedFormDraft(form);
   updateFormPendingState(form, "success");
@@ -1561,6 +1875,7 @@ function markFormApplyFailed(form, message) {
 }
 
 function discardFormChanges(form) {
+  state.panelHoldKey = "";
   const baseline = formBaseline(form);
   if (form?.id === "processing-form") {
     form.querySelector("#photo-processing-enabled").checked = baseline.enabled === true;
@@ -1604,9 +1919,13 @@ function restoreFormDraft() {
     const key = draftKey(input);
     if (!(key in state.formDraft)) return;
     if (input.type === "checkbox") input.checked = Boolean(state.formDraft[key]);
+    else if (input.type === "radio") input.checked = input.value === state.formDraft[key];
     else input.value = state.formDraft[key];
     if (input.type === "range") updateSliderValue(input);
   });
+  const delivery = elements.devicePanel.querySelector("#delivery-method");
+  if (delivery) updateDestination(delivery.form);
+  if (state.selectedDeviceId === ADD_DEVICE_ID && state.wizardStep === 3) updateWizardPresets();
   elements.devicePanel.querySelectorAll("#processing-form, #chunk-form").forEach((form) => {
     if (form.id === "processing-form") updateProcessingControls(form);
     if (form.id === "chunk-form") updateUploadCapControl(form.querySelector("#photo-upload-uncapped"));
@@ -1616,11 +1935,13 @@ function restoreFormDraft() {
 
 function rememberDetailsState(event) {
   const details = event.target;
-  if (!details.matches?.("details[data-section]")) return;
+  if (!details.matches?.("details[data-section]") || !details.isConnected) return;
+  if (!details.open && details.dataset.section === "agent-setup") hideFtpCredentials();
   state.detailsOpen[detailKey(details)] = details.open;
 }
 
 function rememberCurrentDetailsState() {
+  if (!elements.devicePanel.dataset.panelKey) return;
   elements.devicePanel.querySelectorAll("details[data-section]").forEach((details) => {
     state.detailsOpen[detailKey(details)] = details.open;
   });
@@ -1654,7 +1975,8 @@ function holdCurrentPanelRender(event) {
 }
 
 function panelRenderHeld(panelKey) {
-  return state.panelHoldKey === panelKey || panelHasEditableFocus();
+  if (panelKey === ADD_DEVICE_ID) return state.panelHoldKey === panelKey || panelHasEditableFocus();
+  return panelHasEditableFocus() || Boolean(elements.devicePanel.querySelector('#ftp-output:not([hidden]), #show-ftp-password:disabled, form[inert]'));
 }
 
 function setButtonBusy(button, label) {
@@ -1824,7 +2146,7 @@ function blockCriticalNavigation(event) {
 }
 
 function handleCriticalBeforeUnload(event) {
-  if (!criticalActionRunning()) return;
+  if (!criticalActionRunning() && !jobActive(state.wizardJob)) return;
   event.preventDefault();
   event.returnValue = "";
 }
@@ -1879,8 +2201,8 @@ function ftpDefaultHost() {
 }
 
 function ftpTargetHost(connector) {
-  const value = connector?.target_host || ftpDefaultHost();
-  return value === "Not set" ? "" : value;
+  const value = (connector?.transfer_mode !== "chunked_https" && connector?.target_host) || ftpDefaultHost();
+  return value === "Not set" || isLocalHost(value) ? "" : value;
 }
 
 function connectorStatus(connector, ftp) {
@@ -1888,14 +2210,13 @@ function connectorStatus(connector, ftp) {
   return connector ? "Installed" : "Not installed";
 }
 
-function chunkStatus(ftp) {
-  if (ftp?.transfer_mode === "chunked_https" || ftp?.transport === "chunked_https") return "Enabled";
-  return "Direct FTP";
+function applyWizardPreset(name) {
+  setTransferPreset(elements.devicePanel.querySelector("#device-wizard"), name);
+  updateWizardPresets();
 }
 
-function applyWizardPreset(name) {
+function setTransferPreset(form, name) {
   const preset = TRANSFER_PRESETS[name];
-  const form = elements.devicePanel.querySelector("#device-wizard");
   if (!preset || !form) return;
   setInputValue(form.querySelector("#photo-chunk-size"), preset.chunk_size_bytes);
   setInputValue(form.querySelector("#photo-chunk-parallel"), preset.chunk_parallel_uploads);
@@ -1904,7 +2225,6 @@ function applyWizardPreset(name) {
   uncapped.checked = preset.chunk_upload_kbps <= 0;
   state.formDraft[draftKey(uncapped)] = uncapped.checked;
   updateUploadCapControl(uncapped);
-  showNotice(`${preset.label} preset selected.`, "success", { target: "#device-wizard", key: "wizard-preset" });
 }
 
 function updateUploadCapControl(control) {
@@ -1965,6 +2285,7 @@ function updateSliderValue(input) {
 }
 
 function selectWorkspaceTab(tabName) {
+  if (state.workspaceTab === "photos" && tabName !== "photos") hideFtpCredentials();
   state.workspaceTab = WORKSPACE_TABS.includes(tabName) ? tabName : "overview";
   try { localStorage.setItem(LAST_WORKSPACE_TAB_KEY, state.workspaceTab); } catch {}
   elements.devicePanel.querySelectorAll("[data-workspace-tab]").forEach((tab) => {
@@ -1995,37 +2316,17 @@ function handleWorkspaceTabKeydown(event) {
   tabs[nextIndex].focus();
 }
 
-function setAdvancedView(enabled) {
-  state.advancedView = enabled === true;
-  elements.devicePanel.dataset.advancedView = String(state.advancedView);
-  elements.devicePanel.querySelectorAll("[data-view-mode]").forEach((button) => {
-    const active = button.dataset.viewMode === (state.advancedView ? "advanced" : "simple");
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", String(active));
-  });
-  try { localStorage.setItem(ADVANCED_VIEW_KEY, String(state.advancedView)); } catch {}
-  state.panelHoldKey = "";
-}
-
-function wizardSummary() {
+function updateWizardPresets() {
   const form = elements.devicePanel.querySelector("#device-wizard");
-  const setupFtp = formChecked(form, "setup-ftp-enabled");
-  const setupChunk = formChecked(form, "setup-chunk-enabled");
-  const uploadKbps = formChecked(form, "photo-upload-uncapped") ? 0 : Number(formValue(form, "photo-chunk-kbps", 2000));
-  const rowsList = [
-    ["Device", formValue(form, "pair-display-name")],
-    ["Device ID", wizardDeviceId(form)],
-    ["Belabox SSH", `${formValue(form, "pair-user", "user")}@${formValue(form, "pair-host", "host")}:${formValue(form, "pair-port", 22)}`],
-    ["SSH on boot", formChecked(form, "enable-ssh-on-boot") ? "Enabled" : "No change"],
-    ["Maintenance login", formChecked(form, "remember-ssh") ? "Save encrypted" : "Do not save"],
-    ["FTP Photo Agent", setupFtp ? `${formValue(form, "ftp-target-host", "target")}:${formValue(form, "ftp-target-port", 2121)}` : "Disabled"],
-    ["Stream Safe Photo Transfer", setupChunk ? `${formatChunkSize(Number(formValue(form, "photo-chunk-size", 0)))}, ${formValue(form, "photo-chunk-parallel", 1)} connection(s), ${formatUploadCap(uploadKbps)}` : "Disabled"],
-  ];
-  const warnings = [];
-  if (setupChunk && uploadKbps <= 0) warnings.push("Fast/uncapped photo transfer can compete with the live stream and slow bitrate recovery.");
-  if (setupFtp) warnings.push("FTP Photo Agent requires your port forward to reach the FRAME FTP server.");
-  if (!setupFtp && !setupChunk) warnings.push("No photo transfer module is selected; only the remote/control agent will be installed.");
-  return { rows: rowsList, warnings };
+  if (!form) return;
+  const uncapped = form.querySelector("#photo-upload-uncapped");
+  if (!uncapped) return;
+  updateUploadCapControl(uncapped);
+  const settings = trackedFormSnapshot(form);
+  const selected = selectedTransferPreset(settings.chunk_size_bytes, settings.chunk_parallel_uploads, settings.chunk_upload_kbps);
+  form.querySelectorAll("[data-wizard-preset]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.wizardPreset === selected));
+  });
 }
 
 function presetSummary(preset) {
@@ -2076,15 +2377,15 @@ function resetWizard() {
   state.wizardStep = 0;
   state.wizardSshCheckKey = "";
   state.wizardSshCheckResult = null;
-  state.wizardInstalling = false;
+  state.wizardDevice = null;
+  state.wizardJob = null;
+  state.jobNotice = "";
+  state.jobMarkup = "";
+  state.jobConfirmation = "";
+  state.jobRequest = "";
   for (const key of Object.keys(state.formDraft)) {
     if (key.startsWith(`${ADD_DEVICE_ID}:device-wizard:`)) delete state.formDraft[key];
   }
-}
-
-function updateInstallProgress(value) {
-  const progress = elements.devicePanel.querySelector("#install-progress");
-  if (progress) progress.value = Math.max(Number(progress.value || 0), value);
 }
 
 function wizardDraftValue(id, fallback = "") {
@@ -2165,7 +2466,7 @@ function selectedTransferPreset(chunkSize, parallel, kbps) {
 
 function remoteBelauiStatus(value) {
   if (!value?.enabled) return "Disabled";
-  if (value.state === "reachable") return `Reachable (${value.http_status || "HTTP"})`;
+  if (value.state === "reachable") return "Available";
   if (value.state === "unreachable") return "Unreachable";
   return value.state || "Configured";
 }
@@ -2183,10 +2484,6 @@ function friendlyTransferState(ftp, connector) {
   return ftp?.status_text || stateName || "Waiting";
 }
 
-function friendlyTransferMode(ftp) {
-  return ftp?.transfer_mode === "chunked_https" || ftp?.transport === "chunked_https" ? "Stream-safe HTTPS" : "Direct FTP";
-}
-
 function streamSafetyLabel(ftp, kbps) {
   if (ftp?.transfer_mode !== "chunked_https" && ftp?.transport !== "chunked_https") return "Direct FTP";
   return kbps > 0 ? "Capped" : "Uncapped";
@@ -2194,10 +2491,13 @@ function streamSafetyLabel(ftp, kbps) {
 
 function slowdownSummary(live, connector, ftp, preprocess, egress, kbps) {
   if (!live?.online) return { tone: "warn", title: "Encoder offline", detail: "FRAME is waiting for the Belabox agent to reconnect." };
-  if (!connector) return { tone: "warn", title: "Photo Agent not installed", detail: "Install the Photo Agent before camera uploads can be managed." };
+  if (!connector && !Object.keys(ftp).length) return null;
   if (ftp?.last_error) return { tone: "warn", title: "Last transfer needs attention", detail: ftp.last_error };
   if (String(preprocess?.state || "").toLowerCase() === "processing") return { tone: "busy", title: "Preparing images on the Belabox", detail: "Image resize/compression is active before upload begins." };
   if (ftp?.state === "uploading") {
+    if ((ftp.transfer_mode || ftp.transport) !== "chunked_https") {
+      return { tone: "busy", title: "Direct FTP upload in progress", detail: "The Chunked Relay upload limit does not apply to Direct FTP." };
+    }
     const cap = kbps > 0 ? `Upload is capped at ${formatUploadCap(kbps)}.` : "Upload is uncapped and can compete with the live stream.";
     return { tone: kbps > 0 ? "good" : "warn", title: "Network upload is active", detail: cap };
   }
@@ -2257,18 +2557,15 @@ function transferResultNotice(ftp, framePipeline) {
 
 function egressLaneCards(egress, ftp) {
   const lanes = Array.isArray(egress?.lanes) ? egress.lanes : [];
-  if (!lanes.length) return `<p class="hint">Waiting for connection telemetry.</p>`;
+  if (!lanes.length) return `<p class="hint">Waiting for the agent to report its network connections.</p>`;
+  const activeRoute = String(ftp?.active_egress || "").split(/\s+/);
   return `<div class="lane-grid">${lanes.map((lane, index) => {
     const stateName = lane.state === "healthy" ? "healthy" : lane.state === "unreachable" ? "offline" : "warn";
-    const active = String(ftp?.active_egress || "").includes(lane.address) || String(ftp?.active_egress || "").includes(lane.name);
+    const active = [lane.address, lane.name || lane.interface_name].some(value => value && activeRoute.includes(value));
     const label = active ? "Upload" : stateName === "healthy" ? "Ready" : stateName === "offline" ? "Down" : "Check";
     const badgeTone = active ? "running" : stateName === "healthy" ? "ok" : "warn";
     return `<article class="lane-card ${stateName}${active ? " active" : ""}">
       <div><strong>${escapeHtml(friendlyLaneName(lane, index))}</strong><span class="result-badge ${badgeTone}">${label}</span></div>
-      <dl class="advanced-only">${rows([
-        ["Interface", lane.name || lane.interface_name || "Unknown"],
-        ["Address", lane.address || "Unavailable"],
-      ])}</dl>
     </article>`;
   }).join("")}</div>`;
 }
@@ -2289,32 +2586,35 @@ function relayProbeMarkup(health) {
   const lanes = Array.isArray(health?.lanes) ? health.lanes : [];
   const updatedAt = Date.parse(health?.updated_at || "");
   const hasSample = Number.isFinite(updatedAt);
-  const stale = !hasSample || Date.now() - updatedAt > 15000;
+  const stale = hasSample && Date.now() - updatedAt > 15000;
   const stateName = stale ? "stale" : health.state || "waiting";
-  const healthy = stateName === "online" || stateName === "degraded";
+  const healthy = stateName === "online";
   const label = stateName === "online" ? "Online" : stateName === "degraded" ? "Degraded" : stateName === "offline" ? "Offline" : stateName === "error" ? "Error" : stale ? "Stale" : "Waiting";
-  const lowest = Number.isFinite(Number(health?.rtt_ms)) ? `${Math.round(Number(health.rtt_ms))} ms` : "Unavailable";
+  const lowest = health?.rtt_ms != null && Number.isFinite(Number(health.rtt_ms)) ? `${Math.round(Number(health.rtt_ms))} ms` : "Unavailable";
   const probeTarget = health?.probe_host ? `${health.probe_host}:${health.probe_port || 443}` : "Waiting for agent";
   const relayTarget = health?.host ? `${health.host}:${health.port || 5000}/UDP` : "Waiting for catalog";
 
   return `<div class="relay-probe-block" aria-label="Continuous FRAME control-path probe">
     <div class="status-card-heading">
       <div><p class="eyebrow">Continuous check</p><h4>FRAME Control Path</h4></div>
-      <span class="pill ${healthy ? "online" : "warn"}">${label}</span>
+      <span class="pill ${healthy ? "online" : stateName === "waiting" ? "" : "warn"}">${label}</span>
     </div>
     <dl>${rows([
       ["Lowest response", lowest],
       ["Sample age", hasSample ? formatAge(health.updated_at) : "Waiting"],
     ])}</dl>
-    <p class="hint">Lightweight TCP reachability used by the remote BelaUI badge. This is not UDP SRTLA RTT or an MTU test.</p>
-    <div class="relay-probe-details advanced-only">
-      <dl>${rows([
-        ["Probe target", `${probeTarget}/TCP`],
-        ["Relay destination", relayTarget],
-        ["Reachable interfaces", `${Number(health?.reachable_lane_count || 0)}/${Number(health?.lane_count || lanes.length || 0)}`],
-      ])}</dl>
-      ${relayProbeLaneMarkup(lanes, stale)}
-    </div>
+    <p class="hint">This checks the remote control connection. Video traffic can take a different route.</p>
+    <details class="nested-details" data-section="relay-probe">
+      <summary>${sectionIcon("signal")}Advanced control path details <span class="setting-value">Targets and response times</span></summary>
+      <div class="relay-probe-details">
+        <dl>${rows([
+          ["Probe target", health?.probe_host ? `${probeTarget}/TCP` : probeTarget],
+          ["Relay destination", relayTarget],
+          ["Reachable interfaces", `${Number(health?.reachable_lane_count || 0)}/${Number(health?.lane_count || lanes.length || 0)}`],
+        ])}</dl>
+        ${relayProbeLaneMarkup(lanes, stale)}
+      </div>
+    </details>
   </div>`;
 }
 
@@ -2396,13 +2696,17 @@ function diagnosticInterfaceOptions(interfaces, selected = "all") {
     })
     .map((entry, index) => `<option value="${escapeAttr(entry.name)}" ${selected === entry.name ? "selected" : ""}>${escapeHtml(friendlyLaneName(entry, index))} · ${escapeHtml(entry.name)} · ${escapeHtml(entry.address)}</option>`)
     .join("");
-  return `<option value="all" ${selected === "all" || !selected ? "selected" : ""}>All available interfaces (sequential)</option>${options}`;
+  return `<option value="all" ${selected === "all" || !selected ? "selected" : ""}>All connections, one at a time</option>${options}`;
 }
 
 function diagnosticResultsMarkup(diagnostics) {
   const results = Array.isArray(diagnostics?.results) ? diagnostics.results : [];
   if (!results.length) return `<p class="hint">No interface results yet.</p>`;
-  return `<div class="diagnostic-results" aria-label="Interface speed test results">${results.map((result, index) => {
+  return `<div class="section-head">
+    <h4>${escapeHtml(diagnosticTargetLabel(diagnostics))} results</h4>
+    <span>${Number(diagnostics.parallel || 1)} stream${Number(diagnostics.parallel || 1) === 1 ? "" : "s"} · ${escapeHtml(formatBytes(Number(diagnostics.bytes_total || 0)))}</span>
+  </div>
+  <div class="diagnostic-results" aria-label="Interface speed test results">${results.map((result, index) => {
     const stateName = result.state === "complete" ? "complete" : result.state === "failed" ? "failed" : "running";
     const badgeLabel = stateName === "complete" ? "OK" : stateName === "failed" ? "Warn" : "Testing";
     const badgeTone = stateName === "complete" ? "ok" : stateName === "failed" ? "warn" : "running";
@@ -2531,14 +2835,6 @@ function readWorkspaceTab() {
     return WORKSPACE_TABS.includes(stored) ? stored : "overview";
   } catch {
     return "overview";
-  }
-}
-
-function readAdvancedView() {
-  try {
-    return localStorage.getItem(ADVANCED_VIEW_KEY) === "true";
-  } catch {
-    return false;
   }
 }
 

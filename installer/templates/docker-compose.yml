@@ -59,6 +59,7 @@ services:
     logging: *frame-logging
     environment:
       PORT: 3740
+      FRAME_VERSION: ${FRAME_VERSION:-}
       FRAME_AUTH_SESSION_SECRET: ${FRAME_AUTH_SESSION_SECRET}
       FRAME_AUTH_SESSION_DAYS: ${FRAME_AUTH_SESSION_DAYS:-7}
       PORTAL_USERNAME: ${PORTAL_USERNAME:-}
@@ -152,6 +153,7 @@ services:
     logging: *frame-logging
     environment:
       PORT: 3730
+      FRAME_VERSION: ${FRAME_VERSION:-}
       FRAME_MODE: ${FRAME_MODE:-LAN}
       CLOUDFLARE_PUBLIC_HOSTNAME: ${CLOUDFLARE_PUBLIC_HOSTNAME:-}
       DATA_ROOT: /data

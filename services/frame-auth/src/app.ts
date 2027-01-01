@@ -1,8 +1,15 @@
 import express, { type Express, type Request } from "express";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { SessionSigner, safeEqual } from "./session.js";
 
 const COOKIE_NAME = "frame_session";
+// Compose supplies the installed stack version. Standalone development uses the checkout.
+const rootPackage = new URL("../../../package.json", import.meta.url);
+const frameVersion = process.env.FRAME_VERSION || (existsSync(rootPackage)
+  ? `v${JSON.parse(readFileSync(rootPackage, "utf8")).version}` : "development");
+const versionFooter = `<footer class="frame-version">FRAME ${escapeHtml(frameVersion)}</footer>`;
+const versionStyle = ".frame-version { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }";
 const FRAME_LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800.88 800"><path fill="#4cb0e3" d="M330.88.06H22.82C10.24 0 0 10.74 0 24.02v751.96c0 13.23 10.17 23.96 22.71 23.96l247.49.06 27.76-83.77-211.46.86V85.38l216.39 1.01L330.88.06Z"/><polygon fill="#4cb0e3" points="393.88 0 800.88 0 746.61 181.88 334.71 181.88 393.88 0"/><path fill="#4cb0e3" d="M800.88 491.26v284.78c0 13.23-10.17 23.96-22.71 23.96H335.24l28.02-83.93h353.98V491.26h83.65Z"/><polygon fill="#4cb0e3" points="317.7 244.54 731.94 244.54 679.95 428.76 393.44 428.76 318.31 654.98 172.75 654.98 317.7 244.54"/></svg>';
 const FRAME_LOGO_DATA_URI = `data:image/svg+xml,${encodeURIComponent(FRAME_LOGO_SVG)}`;
 
@@ -372,6 +379,7 @@ function errorPage(status: number, copy: ErrorPageCopy): string {
       font-weight: 950;
       text-shadow: 0 0 18px rgb(233 248 255 / 46%), 0 0 54px rgb(44 180 251 / 42%);
     }
+    ${versionStyle}
     h1 {
       margin: 0;
       max-width: 14ch;
@@ -408,6 +416,7 @@ function errorPage(status: number, copy: ErrorPageCopy): string {
       <p class="status" aria-label="HTTP status ${status}">${escapeHtml(copy.eyebrow)}</p>
       <h1 id="error-title">${escapeHtml(copy.title)}</h1>
       <p>${formatMessage(copy.message)}</p>
+      ${versionFooter}
     </section>
   </main>
 </body>
@@ -443,6 +452,7 @@ function loginPage(returnTo: string, error: string, sessionDays: number, enabled
     button { min-height: 47px; border: 1px solid #168fd1; border-radius: 6px; background: var(--accent); color: #03131c; font: inherit; font-weight: 900; cursor: pointer; }
     p { margin: 15px 0 0; font-size: 12px; line-height: 1.45; }
     .error { margin: 0 0 13px; padding: 9px 10px; border-left: 3px solid #ff7182; background: rgb(255 113 130 / 10%); color: #ffb2bb; font-size: 13px; }
+    ${versionStyle}
   </style>
 </head>
 <body>
@@ -456,6 +466,7 @@ function loginPage(returnTo: string, error: string, sessionDays: number, enabled
       <button type="submit" ${enabled ? "" : "disabled"}>Sign in</button>
     </form>
     <p>This browser will stay signed in for ${sessionDays} day${sessionDays === 1 ? "" : "s"}. Signing out or clearing site data ends the session.</p>
+    ${versionFooter}
   </main>
 </body>
 </html>`;

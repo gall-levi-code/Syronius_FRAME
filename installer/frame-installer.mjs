@@ -20,7 +20,7 @@ import {
 } from "./frame-contract.mjs";
 import { finalizeSourceUpdate, sourceUpdate } from "./frame-updater.mjs";
 import { parseEnv } from "./frame-env.mjs";
-import { clearDeploymentBackup, completeDeployment, DEPLOYMENT_BACKUP, restoreDeployment, snapshotDeployment, writeReleaseOverride } from "./frame-release.mjs";
+import { clearDeploymentBackup, completeDeployment, DEPLOYMENT_BACKUP, restoreDeployment, snapshotDeployment, stackVersion, writeReleaseOverride } from "./frame-release.mjs";
 
 // Docker wrappers retain /workspace; desktop installers supply their host installation directory.
 const WORKSPACE = process.env.FRAME_WORKSPACE ?? "/workspace";
@@ -233,6 +233,7 @@ async function install(options) {
 
   const dependencyWarnings = enforceDependencies(capabilities);
   const env = buildEnvironment({ ...existingEnv, ...importedEnv, ...settingOverrides }, options, mode, capabilities);
+  env.FRAME_VERSION = await stackVersion();
   const dataRoot = resolveDataRoot(env.FRAME_DATA_ROOT);
   const config = {
     mode,
@@ -1298,7 +1299,7 @@ async function loadImportEnv(value) {
 
 function serializeEnv(env) {
   const sections = [
-    ["FRAME stack", ["FRAME_MODE", "FRAME_DATA_ROOT", "FRAME_HOST_DATA_ROOT", "TIMEZONE", "COMPOSE_PROFILES"]],
+    ["FRAME stack", ["FRAME_VERSION", "FRAME_MODE", "FRAME_DATA_ROOT", "FRAME_HOST_DATA_ROOT", "TIMEZONE", "COMPOSE_PROFILES"]],
     ["Container resources", ["FRAME_CONTROL_MEMORY_MB", "FRAME_BELABOX_MEMORY_MB", "FRAME_CONTROL_PIDS"]],
     ["FRAME Edge", ["EDGE_HTTP_PORT", "EDGE_PUBLIC_BASE_URL", "EDGE_LAN_BASE_URL"]],
     ["FRAME Auth", ["FRAME_AUTH_SESSION_SECRET", "FRAME_AUTH_SESSION_DAYS"]],

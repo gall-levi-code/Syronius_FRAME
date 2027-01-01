@@ -64,21 +64,58 @@ Belabox Manager is selected, and both installers refuse a LAN configuration or a
 so changing the public hostname updates subsequent agent installs instead of preserving a stale
 override. The local manager page remains available only on the FRAME LAN.
 
-To add a Belabox:
+### Connect a Belabox
 
-1. Choose **Add device**.
-2. Enter a unique device name and the Belabox LAN host or IP address.
-3. Enter the Belabox SSH username and password.
-4. Choose whether SSH should remain enabled after boot.
-5. Configure the optional Belabox FTP Photo Agent.
-6. Choose direct FTP or stream-safe chunked HTTPS transfer.
-7. Review the settings and install the agent.
-8. Keep the wizard open until the SSH, service, and control-connection heartbeat checks finish.
+The first device opens the setup guide automatically. For another device, choose **Add Device**.
+The default installation includes just the core agent for remote access and device health.
+It needs no camera, FTP server, or photo service.
+
+1. Find the Belabox LAN address. In belaUI, open **Advanced / developer** and choose **Start SSH
+   server** if needed. Note the SSH username and use **Show** to see the password.
+2. Enter a unique device name, local address, and SSH login. **Connection options** lets you
+   change the SSH port, keep SSH enabled at boot, or save an encrypted login when available.
+   **Next** checks access and identifies the installed agent without saving credentials or
+   installing anything.
+3. Compare **Installed** with **Available in FRAME**. Choose **Photo Transfer** or **network
+   diagnostics** only if needed. Diagnostics installs and checks `iperf3`. Photo Transfer adds a
+   page for the camera login and delivery method. [Chunked Relay](#photo-transfer) is the default.
+4. Review the device, versions, and selected changes. Choose **Finish and install** to start.
+   The checklist shows the core installation, connection check, and each selected feature.
 
 The initial installation requires working local SSH access. After installation, normal remote
 operation uses one authenticated outbound secure WebSocket and does not depend on the saved LAN
 route. That connection carries presence, telemetry, commands, remote HTTP traffic, media streams,
 and approved proxied WebSockets.
+
+### Update or repair an agent
+
+Open the device's **System** tab to compare the last reported agent version with the version
+bundled in FRAME. Choose **Manage agent** and use the saved SSH login or enter a new password.
+**Next** checks the device over SSH. Review the proposed update or same-version repair, then
+choose **Finish and update** or **Finish and repair**. Leave existing optional features unchecked
+to keep their current setup. Replacing a newer or unrecognized version requires explicit approval.
+If the device ID differs, open the matching device in FRAME before continuing.
+
+### Follow progress and resolve a pause
+
+Keep SSH available while setup runs. If a step fails, the checklist explains the issue and
+offers the actions available for that step.
+
+- **Retry step** repeats the failed check or installation after you fix the issue.
+- **Skip this step** leaves out a failed optional feature and continues with the rest.
+- **Continue without heartbeat** defers the connection check. Verify that the device appears
+  online in FRAME before relying on remote access.
+- **Stop and keep changes** leaves completed work in place.
+- **Cancel and roll back** restores the previous FRAME agent files, services, and pairing
+  settings. It preserves queued photos. Installed system packages and any user lingering enabled
+  by `loginctl` remain in place.
+
+Stop and rollback requests wait for the active step to finish. After 15 minutes without a
+decision, a paused setup stops and keeps completed changes. Reloading the manager reconnects
+to an active checklist. Job state lives in memory, so avoid restarting the manager during
+setup. If SSH drops during recovery, reconnect and choose **Retry recovery**. Stopping recovery
+leaves the backup on the device under `~/.frame-belabox-snapshots/<recovery ID>`. Keep the
+recovery ID and check the device before starting another installation.
 
 ## How To Operate
 
@@ -133,12 +170,26 @@ timer, while upgraded WebSockets remain long-lived.
 
 ### Photo Transfer
 
-Choose one transfer mode at a time:
+**Photo Transfer** installs a local FTP receiver on the Belabox for the camera. Set the camera
+username and password or leave the password blank to generate one on first install. To retrieve
+it later, open **Photo Transfer → Photo Agent setup → Show Camera FTP Password**.
+
+Choose one method to send photos onward from the Belabox.
 
 | Mode | Use |
 | --- | --- |
-| Direct FTP | Forward prepared photos to a reachable FRAME FTP server. Router forwarding may be required. |
-| Chunked HTTPS | Send prepared photos through the FRAME Hybrid route without exposing FTP publicly. |
+| FRAME Chunked Relay (default) | Send prepared photos over Hybrid HTTPS to FRAME Photo Upload. Enable Browser Photo Upload in FRAME Setup. No remote FTP server or FTP login is required. |
+| Direct FTP | Forward prepared photos to a reachable FTP host and port using the credentials configured for FRAME Photo FTP. Setup tests that connection. |
+
+To add photos later or switch a relay-only setup to Direct FTP, use **Photo Transfer → Photo
+Agent setup**. Configure the server there before switching modes in advanced transfer settings.
+Setup uses the saved SSH login for this device. If there is no saved login, enter the local SSH
+credentials in the setup form. Use **System → SSH Maintenance** to change a saved login.
+
+On an online device with Chunked Relay, choose **Protect Stream**, **Balanced**, or **Fast**,
+or expand **Advanced transfer settings** to adjust the upload cap, chunk size and connections.
+Choose **Apply changes** to send the settings to the named device or **Discard changes** to
+restore its reported settings. Direct FTP does not use the relay presets or upload cap.
 
 The agent queues JPEG, PNG, HEIC, and HEIF photos. Photo preparation can resize the long edge,
 adjust JPEG quality, and limit output size while preserving EXIF and ICC metadata when supported;
@@ -151,9 +202,6 @@ including the acknowledgment body (default 120 seconds). A timeout keeps the ori
 retry; a confirmed receipt releases the payload and makes repeated completion requests safe.
 The agent can time out sooner on an individual connection and retry the same transfer ID.
 
-Use **Apply changes** after editing device settings. Pending settings remain local to the manager
-until they are applied to the Belabox.
-
 ### Network Diagnostics
 
 Diagnostics can test each route-checked IPv4 interface against:
@@ -162,17 +210,21 @@ Diagnostics can test each route-checked IPv4 interface against:
 - The authenticated FRAME endpoint.
 
 Each result includes latency, download speed, upload speed, route information, and failure details.
+Expand **Advanced test settings** to change the data size or number of parallel streams.
 Speed tests are intentionally uncapped and may compete with a live stream, so run them while idle
 when possible.
 
 ### Maintenance
 
-- **Repair Agent** reinstalls the current FRAME agent and boot service while keeping the device.
+- Select a device at the top of the manager. Each tab has its own expandable settings, and
+  open sections and pending edits stay with that device while you switch tabs or devices.
+- **System** groups the device name and SSH login, telemetry and logs, and recovery and removal.
+- **Manage agent** opens the [guided update and repair](#update-or-repair-an-agent) workflow.
 - **Uninstall Agent** removes FRAME-owned Belabox services and archives the local agent folder.
 - **Remove Device From FRAME** removes the FRAME-side control secret and dashboard state.
 
-Critical SSH actions show a blocking progress dialog and detailed step log. A saved SSH password is
-used only when the user selected the option to save it.
+The guided installation checklist runs in the page. Separate maintenance tasks such as uninstall
+and standalone Photo Agent setup use their own progress dialog.
 
 ## Relies Upon
 

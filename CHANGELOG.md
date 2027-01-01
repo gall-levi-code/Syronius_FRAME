@@ -6,6 +6,11 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## Unreleased
 
+- Added the FRAME stack version to sign-in, Portal, and operator tool footers. Release builds
+  include the short source commit when available.
+- Added guided BELABOX installation, update, and repair with version checks, a live checklist,
+  and recovery controls. The core agent works on its own. Optional Photo Transfer now defaults
+  to Chunked Relay and only checks a remote FTP server when Direct FTP is selected.
 - Added BELABOX-compatible stats output and restored an explicit BBox receiver link. Offline
   FRAME-format stats now return a complete telemetry object rather than a 404.
 - Preserved unavailable relay uptime as `null` in FRAME telemetry. Stream Management now shows

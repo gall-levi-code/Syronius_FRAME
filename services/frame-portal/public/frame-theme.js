@@ -104,10 +104,28 @@
   async function load() {
     try {
       const payload = await requestTheme({ headers: { Accept: "application/json" }, cache: "no-store" });
+      if (payload.frame_version) showToolVersion(payload.frame_version);
       return apply(payload.theme || payload);
     } catch {
       return state;
     }
+  }
+
+  // The shared script also runs on the public gallery and OBS viewer. Leave those untouched.
+  function showToolVersion(version) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => showToolVersion(version), { once: true });
+      return;
+    }
+    if (!document.body?.dataset.frameTool) return;
+    let footer = document.querySelector(".frame-version");
+    if (!footer) {
+      footer = document.createElement("footer");
+      footer.className = "frame-version";
+      document.body.append(footer);
+    }
+    const label = `FRAME ${version}`;
+    if (footer.textContent !== label) footer.textContent = label;
   }
 
   async function save(next, { onError } = {}) {

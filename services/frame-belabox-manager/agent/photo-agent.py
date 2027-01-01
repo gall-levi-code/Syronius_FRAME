@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import base64
 import ftplib
 import hashlib
 import http.client
@@ -38,13 +39,21 @@ CHUNK_UPLOAD_KBPS = min(1000000, max(0, int(os.environ.get("FRAME_CHUNK_UPLOAD_K
 CHUNK_EGRESS_BINDING = os.environ.get("FRAME_CHUNK_EGRESS_BINDING", "true").lower() not in {"0", "false", "no"}
 CHUNK_CONNECT_TIMEOUT_SECONDS = max(0.5, float(os.environ.get("FRAME_CHUNK_CONNECT_TIMEOUT_SECONDS", "2.0")))
 CHUNK_PROGRESS_TIMEOUT_SECONDS = max(0.5, float(os.environ.get("FRAME_CHUNK_PROGRESS_TIMEOUT_SECONDS", "0.75")))
+
+
+def credential(name):
+    # New installations keep arbitrary passwords out of shell syntax.
+    encoded = os.environ.get(name + "_B64")
+    return base64.b64decode(encoded).decode("utf-8") if encoded is not None else os.environ.get(name, "")
+
+
 HOST = os.environ.get("FRAME_FTP_HOST", "")
 PORT = int(os.environ.get("FRAME_FTP_PORT", "2121"))
-USERNAME = os.environ.get("FRAME_FTP_USERNAME", "")
-PASSWORD = os.environ.get("FRAME_FTP_PASSWORD", "")
+USERNAME = credential("FRAME_FTP_USERNAME")
+PASSWORD = credential("FRAME_FTP_PASSWORD")
 REMOTE_DIR = os.environ.get("FRAME_FTP_REMOTE_DIR", "/")
 CAMERA_USERNAME = os.environ.get("FRAME_CAMERA_FTP_USERNAME", "framecam")
-CAMERA_PASSWORD = os.environ.get("FRAME_CAMERA_FTP_PASSWORD", "")
+CAMERA_PASSWORD = credential("FRAME_CAMERA_FTP_PASSWORD")
 CAMERA_HOST = os.environ.get("FRAME_CAMERA_FTP_HOST", "0.0.0.0")
 CAMERA_PORT = int(os.environ.get("FRAME_CAMERA_FTP_PORT", "2121"))
 STABLE_SECONDS = max(1, int(os.environ.get("FRAME_FTP_STABLE_SECONDS", "3")))
@@ -1135,7 +1144,7 @@ def start_ftp_receiver():
 
 
 def main():
-    if not HOST or not USERNAME or not PASSWORD:
+    if transfer_mode() == "direct_ftp" and not (HOST and USERNAME and PASSWORD):
         write_status(state="failed", status_text="Missing FRAME FTP credentials", last_error="FRAME FTP credentials are not configured")
         raise SystemExit(2)
     if not CAMERA_USERNAME or not CAMERA_PASSWORD:

@@ -1,7 +1,31 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createApp } from "../dist/app.js";
 import { SessionSigner } from "../dist/session.js";
+
+test("all login and error pages include one stack version without a running portal", async (t) => {
+  const { version } = JSON.parse(await readFile(new URL("../../../package.json", import.meta.url), "utf8"));
+  const expected = process.env.FRAME_VERSION || `v${version}`;
+  const app = createApp({
+    portal: { username: "operator", password: "private-password" },
+    streams: { username: "", password: "" },
+    overlays: { username: "", password: "" },
+    sessionSigner: new SessionSigner("01234567890123456789012345678901", 604800),
+    sessionDays: 7,
+  });
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise((resolve) => server.once("listening", resolve));
+  for (const [route, status] of [["login", 200], ["login", 401], ["error/502", 502], ["public-denied", 404]]) {
+    const result = await fetch(`http://127.0.0.1:${server.address().port}/auth/${route}`,
+      status === 401 ? { method: "POST", body: new URLSearchParams({ username: "operator", password: "wrong" }) } : {});
+    assert.equal(result.status, status);
+    const html = await result.text();
+    assert.equal(html.split(`<footer class="frame-version">FRAME ${expected}</footer>`).length, 2);
+    assert.doesNotMatch(html, /private-password/);
+  }
+});
 
 test("protected requests redirect to login and one session unlocks multiple panels", async () => {
   const signer = new SessionSigner("01234567890123456789012345678901", 604800);

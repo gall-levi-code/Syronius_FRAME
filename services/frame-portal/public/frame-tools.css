@@ -144,6 +144,18 @@ body[data-frame-tool] .topbar .theme-toggle:focus-visible {
 }
 body[data-frame-tool] [hidden] { display: none !important; }
 body[data-frame-tool] .frame-status-compat { display: none !important; }
+body[data-frame-tool] .frame-version {
+  align-self: center;
+  color: var(--frame-label, var(--muted));
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+body[data-frame-tool] > footer.frame-version {
+  padding: 6px 16px 14px;
+  text-align: center;
+}
+body[data-frame-tool].header-collapsed > footer.frame-version { display: none; }
 body[data-frame-tool] .frame-content-shortcut { margin: 12px 0 0; }
 body[data-frame-tool] :is(.page-heading, .dashboard-heading) p { color: var(--tool-ink); }
 

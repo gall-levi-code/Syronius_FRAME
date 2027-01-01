@@ -77,6 +77,29 @@ test("host installer uses absolute data paths directly and preserves an explicit
   assert.equal(JSON.parse(await readFile(path.join(dataRoot, "state", "installed-build.json"), "utf8")).build_id, buildId);
 });
 
+test("login and portal share the source version with only a validated short build ID", async (t) => {
+  const { workspace, run } = await createRuntime(t);
+  const rootPackage = new URL("../package.json", import.meta.url);
+  const { version } = JSON.parse(await readFile(rootPackage, "utf8"));
+  await copyFile(rootPackage, path.join(workspace, "package.json"));
+  const envPath = path.join(workspace, ".env");
+  await run("install");
+  assert.equal(parseEnv(await readFile(envPath, "utf8")).FRAME_VERSION, `v${version}`);
+  const compose = await readFile(path.join(workspace, "docker-compose.yml"), "utf8");
+  for (const name of ["frame-auth", "frame-portal"]) {
+    const service = compose.split(`\n  ${name}:`)[1].split(/\n  [a-z]/)[0];
+    assert.ok(service.includes("FRAME_VERSION: ${FRAME_VERSION:-}"));
+  }
+  const marker = path.join(workspace, "frame-source-commit");
+  const commit = "a123456789".repeat(4);
+  await writeFile(marker, commit + "\n");
+  await run("install");
+  assert.equal(parseEnv(await readFile(envPath, "utf8")).FRAME_VERSION, `v${version}+${commit.slice(0, 12)}`);
+  await writeFile(marker, "unexpected build metadata");
+  await run("install");
+  assert.equal(parseEnv(await readFile(envPath, "utf8")).FRAME_VERSION, `v${version}`);
+});
+
 test("host installer rejects empty and relative workspace overrides before writing files", async (t) => {
   const { workspace } = await createRuntime(t);
   for (const value of ["", "relative-directory"]) {

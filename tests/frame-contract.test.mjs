@@ -648,9 +648,10 @@ test("Belabox pairing UI hides transport implementation details", async () => {
   assert.ok(styles.includes(".brand-link"));
   assert.ok(styles.includes(".theme-day .moon-icon"));
   assert.ok(frontend.includes("Add Device"), "Zero-device state should enter the add-device wizard");
-  assert.ok(frontend.includes("Welcome to the Belabox Manager Agent Installation Wizard"));
-  assert.ok(frontend.includes("Belabox FTP Photo Agent"));
-  assert.ok(frontend.includes("Stream Safe Photo Transfer"));
+  assert.ok(frontend.includes("Before you begin") && frontend.includes("Start SSH server"));
+  assert.ok(frontend.includes("Choose features") && frontend.includes("Available in FRAME"));
+  assert.ok(frontend.includes("FRAME Chunked Relay") && frontend.includes("Direct FTP"));
+  assert.ok(frontend.includes("install-checklist") && frontend.includes("data-job-action"));
   assert.ok(frontend.includes("/belabox/api/ssh/check"));
   assert.ok(frontend.includes("LAST_DEVICE_KEY"), "Belabox Manager should restore the last viewed device");
   assert.ok(frontend.includes('user: formValue(form, "pair-user", "user").trim()'), "Wizard submit should preserve the default SSH username");
@@ -711,11 +712,11 @@ test("Belabox pairing UI hides transport implementation details", async () => {
   assert.ok(frontend.includes('if (!event.target.closest?.("input, textarea, select, [contenteditable=\'true\']")) return;'), "Passive panel actions must not freeze status refreshes");
   assert.ok(frontend.includes("holdCurrentPanelRender(event);"), "Editable form input should retain the panel render hold");
   assert.ok(!frontend.includes("holdCurrentPanelRender();"), "Render holds must not be activated without an editable event target");
-  assert.ok(frontend.includes("ADVANCED_VIEW_KEY"), "Belabox Manager should restore the Simple/Advanced preference");
-  assert.ok(frontend.includes('data-view-mode="simple"') && frontend.includes('data-view-mode="advanced"'), "Technical details should use an explicit Simple/Advanced segmented control");
-  assert.ok(frontend.includes('querySelectorAll("[data-view-mode]")'), "Simple/Advanced state should stay synchronized without replacing the panel");
-  assert.ok(frontend.includes('class="advanced-only system-advanced"'), "Raw telemetry and logs should stay behind Advanced");
-  assert.ok(styles.includes('.device-panel[data-advanced-view="false"] .advanced-only'), "Simple view should hide advanced information");
+  assert.doesNotMatch(frontend + styles, /ADVANCED_VIEW_KEY|data-view-mode|advanced-only|data-advanced-view/);
+  for (const id of ["advanced-transfer", "photo-preparation", "connection-details", "test-settings", "telemetry", "logs", "device-removal"]) {
+    assert.match(frontend, new RegExp('<details class="nested-details[^"]*" data-section="' + id + '">\\s*<summary>'), id + " should expand inline");
+  }
+  assert.ok(frontend.includes("state.detailsOpen[detailKey(details)]"), "Keep disclosures per device across refreshes");
   assert.ok(!html.includes('id="mqtt-state"'), "The manager shell should not expose protocol status cards");
   assert.ok(frontend.includes('id="device-name-form"'), "Paired devices should have editable display names");
   assert.ok(frontend.includes('class="agent-card"'), "Installed agent health should be visible without opening Advanced");
@@ -727,7 +728,7 @@ test("Belabox pairing UI hides transport implementation details", async () => {
   assert.ok(frontend.includes("FRAME Processing"), "Belabox acceptance and FRAME publication should be separate states");
   assert.ok(frontend.includes('aria-label="Photo upload progress"'), "Live upload status should expose visual progress");
   assert.ok(frontend.includes("egressLaneCards"), "Connections should expose lane-level Upload, Ready, and Down states");
-  assert.ok(frontend.includes("photoTelemetryReady ? streamSafetyLabel"), "Unknown photo telemetry should not be presented as Direct FTP");
+  assert.ok(frontend.includes('!canAdjustPhotos ? "Waiting" : streamSafetyLabel'), "Unknown photo telemetry should not be presented as Direct FTP");
   assert.ok(agent.includes("last_result: transferResult(status.last_result)"), "Belabox telemetry should carry the last authoritative transfer result");
   assert.ok(backend.includes('adapter === "belabox_chunked" && transferId ? fallbackJourneyId(transferId) : null'), "Chunk progress should recover the manifest journey ID from its exact transfer ID");
   assert.ok(!backend.includes("duplicatesByFilename"), "Journey reduction must not correlate photos by filename");

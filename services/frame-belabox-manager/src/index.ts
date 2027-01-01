@@ -34,6 +34,8 @@ import { promisify } from "node:util";
 import express from "express";
 import WebSocket, { WebSocketServer } from "ws";
 import { appendAuditRecord, AUDIT_RECENT_RECORDS, readRecentAuditRecords } from "./auditLog";
+import { GuidedInstall, type InstallTask, inspectScript, readInspection } from "./guidedInstall";
+import { cleanupScript, installLockScript, restoreScript, snapshotScript } from "./installSnapshot";
 
 const execFileAsync = promisify(execFile);
 
@@ -112,6 +114,8 @@ interface PairJob {
 }
 
 interface FtpConnectorInput extends PairInput {
+  transferMode: "chunked_https" | "direct_ftp";
+  chunkSettings: JsonRecord;
   targetHost: string;
   targetPort: number;
   cameraUsername: string;
@@ -119,6 +123,7 @@ interface FtpConnectorInput extends PairInput {
 }
 
 interface FtpConnectorRecord {
+  transfer_mode?: "chunked_https" | "direct_ftp";
   device_id: string;
   camera_username: string;
   camera_password: string;
@@ -331,6 +336,19 @@ const signingKeys = loadSigningKeys();
 const commandAudit = readRecentAuditRecords<CommandAuditEntry>(storePaths.audit);
 const devices = new Map<string, DeviceState>();
 const pairJobs = new Map<string, PairJob>();
+const guidedJobs = new Map<string, GuidedInstall>();
+const activeInstalls = new Map<string, string>();
+
+function assertNotInstalling(deviceId: string, host?: string) {
+  if (activeInstalls.has(deviceId) || (host && [...activeInstalls.values()].includes(host.toLowerCase()))) {
+    throw new RequestError(409, "Another installation is active for this BELABOX. Finish or stop it first.");
+  }
+}
+
+function lockInstall(input: PairInput) {
+  assertNotInstalling(input.deviceId, input.host);
+  activeInstalls.set(input.deviceId, input.host.toLowerCase());
+}
 const ftpConnectorJobs = new Map<string, PairJob>();
 const controlConnections = new Map<string, ControlConnection>();
 const proxyStreams = new Map<string, ProxyStream>();
@@ -474,6 +492,7 @@ app.get("/belabox/api/provisioning", (_request, response) => {
 app.post("/belabox/api/provision", (request, response, next) => {
   try {
     const deviceId = sanitizeDeviceId(stringValue(request.body?.device_id) || `belabox-${provisionedDevices.length + 1}`);
+    assertNotInstalling(deviceId);
     const record = upsertProvisionedDevice(deviceId, request.body?.rotate === true);
     response.json({
       ...redactDevice(record),
@@ -488,7 +507,9 @@ app.post("/belabox/api/pair", async (request, response, next) => {
   try {
     assertAgentInstallReady();
     const input = parsePairInput(request.body);
-    response.json(await pairBelabox(input, () => undefined, false));
+    lockInstall(input);
+    try { response.json(await pairBelabox(input, () => undefined, false)); }
+    finally { activeInstalls.delete(input.deviceId); }
   } catch (error) {
     next(error);
   }
@@ -496,17 +517,22 @@ app.post("/belabox/api/pair", async (request, response, next) => {
 
 app.post("/belabox/api/ssh/check", async (request, response, next) => {
   try {
-    const input = parsePairInput(request.body);
-    const result = await runPairSsh(input, ["printf frame-belabox-ok"], "", 10000);
-    if (!result.stdout.includes("frame-belabox-ok")) throw new RequestError(502, "SSH check did not return the expected response.");
-    saveSshCredential(input);
+    const input = parsePairJobInput(request.body);
+    assertNotInstalling(input.deviceId, input.host);
+    const inspection = await inspectAgent(input);
+    const save = request.body?.inspect_only !== true && input.rememberSsh && Boolean(config.sshCredentialKey);
+    if (save) {
+      assertNotInstalling(input.deviceId, input.host);
+      saveSshCredential(input);
+    }
     response.json({
       ok: true,
+      ...inspection,
       device_id: input.deviceId,
       host: input.host,
       user: input.user,
       port: input.port,
-      saved_ssh: input.rememberSsh && Boolean(config.sshCredentialKey),
+      saved_ssh: save,
     });
   } catch (error) {
     next(error);
@@ -518,8 +544,17 @@ app.post("/belabox/api/pair/jobs", (request, response, next) => {
     assertAgentInstallReady();
     cleanupPairJobs();
     const input = parsePairJobInput(request.body);
-    const existing = [...pairJobs.values()].find((job) => job.device_id === input.deviceId && job.status === "running");
-    if (existing) throw new RequestError(409, "Pairing is already running for this device.");
+    if (request.body.guided === true) {
+      const photo = request.body.photo ? parseFtpConnectorInput(request.body.photo, input) : null;
+      const job = new GuidedInstall(input.deviceId);
+      lockInstall(input);
+      guidedJobs.set(job.job_id, job);
+      void runGuidedInstall(job, input, photo, request.body.allow_replace === true)
+        .finally(() => activeInstalls.delete(input.deviceId));
+      response.status(202).json(job.view());
+      return;
+    }
+    lockInstall(input);
     const now = new Date().toISOString();
     const job: PairJob = {
       job_id: randomUUID(),
@@ -534,15 +569,34 @@ app.post("/belabox/api/pair/jobs", (request, response, next) => {
       error: null,
     };
     pairJobs.set(job.job_id, job);
-    void runPairJob(job.job_id, input);
+    void runPairJob(job.job_id, input).finally(() => activeInstalls.delete(input.deviceId));
     response.status(202).json(pairJobView(job));
   } catch (error) {
     next(error);
   }
 });
 
+app.get("/belabox/api/pair/jobs", (_request, response) => {
+  cleanupPairJobs();
+  response.json({ jobs: [...guidedJobs.values()].filter(job => !job.finished_at).map(job => job.view()) });
+});
+
+app.post("/belabox/api/pair/jobs/:jobId/action", (request, response, next) => {
+  try {
+    const job = guidedJobs.get(request.params.jobId);
+    if (!job) throw new RequestError(404, "Installation job was not found.");
+    if (!job.act(request.body?.action)) throw new RequestError(409, "This action is no longer available. Refresh installation status.");
+    response.json(job.view());
+  } catch (error) { next(error); }
+});
+
 app.get("/belabox/api/pair/jobs/:jobId", (request, response, next) => {
   try {
+    const guided = guidedJobs.get(request.params.jobId);
+    if (guided) {
+      response.json(guided.view());
+      return;
+    }
     const job = pairJobs.get(request.params.jobId);
     if (!job) throw new RequestError(404, "Pair job was not found.");
     response.json(pairJobView(job));
@@ -557,8 +611,7 @@ app.post("/belabox/api/ftp-connector/jobs", (request, response, next) => {
     cleanupPairJobs();
     cleanupJobs(ftpConnectorJobs);
     const input = parseFtpConnectorInput(request.body);
-    const existing = [...ftpConnectorJobs.values()].find((job) => job.device_id === input.deviceId && job.status === "running");
-    if (existing) throw new RequestError(409, "FTP connector setup is already running for this device.");
+    lockInstall(input);
     const now = new Date().toISOString();
     const job: PairJob = {
       job_id: randomUUID(),
@@ -573,7 +626,7 @@ app.post("/belabox/api/ftp-connector/jobs", (request, response, next) => {
       error: null,
     };
     ftpConnectorJobs.set(job.job_id, job);
-    void runFtpConnectorJob(job.job_id, input);
+    void runFtpConnectorJob(job.job_id, input).finally(() => activeInstalls.delete(input.deviceId));
     response.status(202).json(pairJobView(job));
   } catch (error) {
     next(error);
@@ -593,6 +646,7 @@ app.get("/belabox/api/ftp-connector/jobs/:jobId", (request, response, next) => {
 app.patch("/belabox/api/devices/:deviceId", (request, response, next) => {
   try {
     const deviceId = sanitizeDeviceId(request.params.deviceId);
+    assertNotInstalling(deviceId);
     const device = provisionedDevices.find((record) => record.device_id === deviceId);
     if (!device) throw new RequestError(404, "Device was not found.");
     const displayName = safeDisplayName(request.body?.display_name);
@@ -609,6 +663,7 @@ app.patch("/belabox/api/devices/:deviceId", (request, response, next) => {
 app.delete("/belabox/api/devices/:deviceId/ssh-credential", (request, response, next) => {
   try {
     const deviceId = sanitizeDeviceId(request.params.deviceId);
+    assertNotInstalling(deviceId);
     const index = sshCredentials.findIndex((record) => record.device_id === deviceId);
     if (index === -1) throw new RequestError(404, "Saved SSH credential was not found.");
     sshCredentials.splice(index, 1);
@@ -622,6 +677,7 @@ app.delete("/belabox/api/devices/:deviceId/ssh-credential", (request, response, 
 app.delete("/belabox/api/devices/:deviceId", async (request, response, next) => {
   try {
     const deviceId = sanitizeDeviceId(request.params.deviceId);
+    assertNotInstalling(deviceId);
     const index = provisionedDevices.findIndex((device) => device.device_id === deviceId);
     const cacheRemoved = devices.delete(deviceId);
     if (index === -1 && !cacheRemoved) throw new RequestError(404, "Device was not found.");
@@ -695,7 +751,8 @@ app.post("/belabox/api/agent/update", (_request, response) => {
 app.post("/belabox/api/agent/remove", async (request, response, next) => {
   try {
     const input = parseAgentRemoveInput(request.body);
-    const result = await uninstallAgent(input);
+    lockInstall(input);
+    const result = await uninstallAgent(input).finally(() => activeInstalls.delete(input.deviceId));
     appendAudit({
       at: new Date().toISOString(),
       type: "issued",
@@ -745,6 +802,7 @@ app.get("/belabox/api/devices/:deviceId/ftp-connector", (request, response, next
     if (!record) throw new RequestError(404, "FTP connector is not installed for this device.");
     response.json({
       device_id: deviceId,
+      transfer_mode: record.transfer_mode,
       camera_ftp_username: record.camera_username,
       camera_ftp_password: record.camera_password,
       camera_ftp_port: config.ftpConnector.cameraPort,
@@ -809,12 +867,17 @@ app.post("/belabox/api/cmd/request", async (request, response, next) => {
   try {
     const command = parseCommandName(request.body?.command);
     const deviceId = sanitizeDeviceId(stringValue(request.body?.device_id) || "");
+    if (command.startsWith("photo_") || command.startsWith("agent_")) assertNotInstalling(deviceId);
     if (CONFIRM_COMMANDS.has(command) && request.body?.confirm !== true) {
       throw new RequestError(400, "This command requires confirm=true.");
     }
     let args = parseCommandArgs(request.body?.args);
     if (command === "photo_transport_config_set") {
       args = { ...args, chunk_upload_url: config.chunkUpload.publicUrl };
+    }
+    if (command === "photo_transfer_mode_set" && args.mode === "direct_ftp"
+        && ftpConnectors.find(record => record.device_id === deviceId)?.transfer_mode === "chunked_https") {
+      throw new RequestError(409, "Configure Direct FTP in Photo Transfer → Agent setup before switching to it.");
     }
     validateCommandArgs(command, args);
     const signed = await publishSignedCommand(deviceId, command, args);
@@ -2320,6 +2383,7 @@ function statusPayload() {
     },
     ftp_connectors: ftpConnectors.map((record) => ({
       device_id: record.device_id,
+      transfer_mode: record.transfer_mode,
       camera_username: record.camera_username,
       target_host: record.target_host || config.ftpConnector.host,
       target_port: record.target_port || config.ftpConnector.port,
@@ -2516,32 +2580,25 @@ function redactSshCredential(record: SavedSshCredential): JsonRecord {
   };
 }
 
-function upsertFtpConnector(deviceId: string, input?: Pick<FtpConnectorInput, "cameraUsername" | "cameraPassword" | "targetHost" | "targetPort">): FtpConnectorRecord {
+function connectorForInstall(deviceId: string, input: FtpConnectorInput): FtpConnectorRecord {
   const existing = ftpConnectors.find((record) => record.device_id === deviceId);
-  if (existing) {
-    if (input?.cameraUsername || input?.cameraPassword || input?.targetHost || input?.targetPort) {
-      existing.camera_username = input.cameraUsername || existing.camera_username;
-      existing.camera_password = input.cameraPassword || existing.camera_password;
-      existing.target_host = input.targetHost || existing.target_host;
-      existing.target_port = input.targetPort || existing.target_port;
-      existing.updated_at = new Date().toISOString();
-      saveFtpConnectors();
-    }
-    return existing;
-  }
   const now = new Date().toISOString();
-  const record = {
+  return {
     device_id: deviceId,
-    camera_username: input?.cameraUsername || config.ftpConnector.cameraUsername,
-    camera_password: input?.cameraPassword || randomSecret(18),
-    target_host: input?.targetHost || config.ftpConnector.host,
-    target_port: input?.targetPort || config.ftpConnector.port,
-    created_at: now,
+    transfer_mode: input.transferMode,
+    camera_username: input.cameraUsername || existing?.camera_username || config.ftpConnector.cameraUsername,
+    camera_password: input.cameraPassword || existing?.camera_password || randomSecret(18),
+    target_host: input.targetHost || existing?.target_host,
+    target_port: input.targetHost ? input.targetPort : existing?.target_port,
+    created_at: existing?.created_at || now,
     updated_at: now,
   };
-  ftpConnectors.push(record);
-  saveFtpConnectors();
-  return record;
+}
+
+function replaceDeviceRecord<T extends { device_id: string }>(records: T[], id: string, record: T | undefined) {
+  const index = records.findIndex(item => item.device_id === id);
+  if (index !== -1) records.splice(index, 1);
+  if (record) records.push({ ...record });
 }
 
 function loadSigningKeys(): { privateKeyPem: string; publicKeyPem: string } {
@@ -2598,9 +2655,187 @@ function upsertProvisionedDevice(deviceId: string, rotate: boolean, reuseExistin
   return record;
 }
 
+async function inspectAgent(input: PairInput) {
+  const { stdout } = await runPairSsh(input, ["sh", "-s"], inspectScript, 15000);
+  return readInspection(stdout, bundledAgentVersion);
+}
+
+async function runRecoveryScript(input: PairInput, script: string, marker: string) {
+  const result = await runPairSsh(input, ["sh", "-s"], script, marker === "frame-snapshot-cleaned" ? 30000 : 120000);
+  if (!result.stdout.split(/\r?\n/).includes(marker)) throw new Error("SSH did not confirm the recovery operation. Check the device and try again.");
+}
+
+async function enableSshOnBoot(input: PairInput) {
+  // The current SSH session already works. Only change boot behavior.
+  const script = `set -eu
+if ! systemctl is-enabled --quiet ssh.service; then
+  if sudo -n true >/dev/null 2>&1; then sudo -n systemctl enable ssh.service
+  else printf '%s' '${b64(input.password)}' | base64 -d | sudo -S -p '' systemctl enable ssh.service; fi
+fi
+systemctl is-enabled --quiet ssh.service`;
+  try { await runPairSsh(input, ["sh", "-s"], script, 30000); }
+  catch { throw new Error("Could not verify SSH on boot. Check sudo access and the SSH service, or skip this option."); }
+}
+
+async function installDiagnostics(input: PairInput) {
+  const script = `set -eu
+if ! command -v iperf3 >/dev/null; then
+  command -v apt-get >/dev/null || exit 42
+  if sudo -n true >/dev/null 2>&1; then sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y iperf3 >/dev/null
+  else printf '%s' '${b64(input.password)}' | base64 -d | sudo -S -p '' env DEBIAN_FRONTEND=noninteractive apt-get install -y iperf3 >/dev/null; fi
+fi
+iperf3 --version >/dev/null`;
+  try { await runPairSsh(input, ["sh", "-s"], script, 180000); }
+  catch { throw new Error("Could not install iperf3. Check internet access and sudo permissions, or skip network diagnostics."); }
+}
+
+async function runGuidedInstall(job: GuidedInstall, input: PairInput, photo: FtpConnectorInput | null, allowReplace: boolean) {
+  const id = input.deviceId;
+  const previous = structuredClone(provisionedDevices.find(d => d.device_id === id));
+  const previousLogin = sshCredentials.find(d => d.device_id === id);
+  const previousPhoto = ftpConnectors.find(d => d.device_id === id);
+  const password = b64(input.password);
+  let hasBackup = false;
+  let connected = false;
+  let startedAt = 0;
+  let priorConnection: ControlConnection | undefined;
+
+  async function backup(part: "core" | "photo") {
+    const script = snapshotScript(job.job_id, part, password, part === "core" && input.enableSshOnBoot);
+    await runRecoveryScript(input, script, "frame-snapshot-ready");
+    hasBackup = true;
+  }
+
+  async function restore(part: "core" | "photo") {
+    try {
+      await runRecoveryScript(input, restoreScript(job.job_id, part, password), "frame-restored");
+    } catch {
+      throw new Error(`Could not confirm ${part} recovery. Reconnect SSH and check the BELABOX before another install. Recovery ID: ${job.job_id}.`);
+    }
+    if (part === "photo") {
+      replaceDeviceRecord(ftpConnectors, id, previousPhoto);
+      saveFtpConnectors();
+    } else {
+      replaceDeviceRecord(provisionedDevices, id, previous);
+      saveProvisionedDevices();
+      if (!previous) {
+        disconnectDevice(id, 4001, "installation cancelled");
+        devices.delete(id);
+      }
+    }
+  }
+
+  const tasks: InstallTask[] = [
+    {
+      id: "inspect", label: "Check SSH and installed version",
+      async run() {
+        const result = await inspectAgent(input);
+        job.inspection = result;
+        if (result.installed_device_id && result.installed_device_id !== id) {
+          throw new Error(`This BELABOX is configured as ${result.installed_device_id}. Stop and use the matching device to avoid replacing another pairing.`);
+        }
+        if (!result.bundled_version) throw new Error("FRAME could not identify the bundled agent. Check the installation package.");
+        if (["unknown", "newer"].includes(result.operation) && !allowReplace) {
+          throw new Error("The installed agent is newer or its version is unknown. Stop and review the replacement before installing.");
+        }
+        if (result.installed) return `Installed: ${result.installed_version || "unknown"}. FRAME includes ${result.bundled_version}.`;
+        return `New installation of agent ${result.bundled_version}.`;
+      },
+    },
+    {
+      id: "core", label: "Back up and install the core agent",
+      async run(registerUndo, progress) {
+        progress("Saving the previous agent files and service settings.");
+        await backup("core");
+        if (job.stopping) return;
+        registerUndo(() => restore("core"));
+        const record = upsertProvisionedDevice(id, false, true, input.host, input.displayName);
+        priorConnection = controlConnections.get(id);
+        startedAt = Date.now();
+        progress("Installing the agent and its dependencies, then starting the service. This can take a few minutes.");
+        await installAgent({ ...input, installDiagnostics: false, enableSshOnBoot: false }, record);
+        progress("Verifying the installed version and device ID over SSH.");
+        const installed = await inspectAgent(input);
+        if (!installed.installed || installed.installed_version !== bundledAgentVersion || installed.installed_device_id !== id) {
+          throw new Error("The installed version or device ID could not be verified.");
+        }
+        return `Agent ${installed.installed_version} installed and checked on the BELABOX.`;
+      },
+    },
+    {
+      id: "heartbeat", label: "Verify a new connection to FRAME",
+      async run() {
+        const until = Date.now() + 60000;
+        while (Date.now() < until && !job.stopping) {
+          const session = controlConnections.get(id);
+          const live = devices.get(id);
+          if (session && session !== priorConnection && session.socket.readyState === WebSocket.OPEN
+              && Date.parse(session.authenticated_at) >= startedAt && live?.agent_version === bundledAgentVersion) {
+            connected = true;
+            return "The installed agent connected to FRAME.";
+          }
+          await delay(500);
+        }
+        if (job.stopping) return;
+        throw new Error("Agent installed, but FRAME has not heard from it yet. Check the Hybrid tunnel and internet connection. Retry the check or continue and verify the connection later.");
+      },
+    },
+  ];
+  if (input.rememberSsh && config.sshCredentialKey) tasks.push({
+    id: "login", label: "Save encrypted SSH login", optional: true,
+    async run(registerUndo) {
+      registerUndo(async () => {
+        replaceDeviceRecord(sshCredentials, id, previousLogin);
+        saveSshCredentials();
+      });
+      try { saveSshCredential(input); }
+      catch { throw new Error("FRAME could not save the encrypted SSH login. Check the manager data directory or skip saving the login."); }
+      return "Saved for future maintenance.";
+    },
+  });
+  if (input.enableSshOnBoot) tasks.push({
+    id: "ssh_boot", label: "Enable SSH on boot", optional: true,
+    async run() { await enableSshOnBoot(input); return "SSH will start when the device boots."; },
+  });
+  if (photo) tasks.push({
+    id: "photo", label: photo.transferMode === "chunked_https" ? "Set up camera FTP and Chunked Relay" : "Set up camera FTP and test Direct FTP",
+    optional: true,
+    async run(registerUndo, progress) {
+      progress("Checking the selected delivery service in FRAME.");
+      await checkPhotoRequirements(photo);
+      if (job.stopping) return;
+      progress("Saving the current Photo Agent settings.");
+      await backup("photo");
+      if (job.stopping) return;
+      registerUndo(() => restore("photo"));
+      progress("Installing the Photo Agent and testing delivery and the local camera login.");
+      try { await installFtpConnector(photo); }
+      catch (error) { throw new Error(friendlyFtpConnectorError(errorMessage(error), photo)); }
+      return "Camera receiver and delivery connection verified.";
+    },
+  });
+  if (input.installDiagnostics) tasks.push({
+    id: "diagnostics", label: "Install and check network diagnostics", optional: true,
+    async run() { await installDiagnostics(input); return "iperf3 is available."; },
+  });
+
+  await job.run(tasks, () => ({
+    paired: true, device_id: id, agent_status: "installed", agent_version: bundledAgentVersion,
+    control_status: connected ? "connected" : "installed_not_connected_yet",
+  }), async () => {
+    if (hasBackup) await runRecoveryScript(input, cleanupScript(job.job_id), "frame-snapshot-cleaned");
+  });
+  try {
+    appendAudit({
+      at: new Date().toISOString(), type: "issued", device_id: id, status: job.status,
+      result_summary: `Guided agent installation: ${job.step}`,
+    });
+  } catch { console.warn("[belabox-manager] Failed to record installer result in audit log."); }
+}
+
 async function pairBelabox(input: PairInput, progress: (message: string) => void, waitForControl: boolean): Promise<PairResult> {
   assertAgentInstallReady();
-  const snapshot = provisionedDevices.map((device) => ({ ...device }));
+  const snapshot = structuredClone(provisionedDevices.find(device => device.device_id === input.deviceId));
   try {
     progress("Validating SSH access");
     await runPairSsh(input, ["printf frame-belabox-ok"], "", 10000);
@@ -2631,7 +2866,7 @@ async function pairBelabox(input: PairInput, progress: (message: string) => void
       control_status: connected ? "connected" : waitForControl ? "installed_not_connected_yet" : "waiting_for_connection",
     };
   } catch (error) {
-    provisionedDevices.splice(0, provisionedDevices.length, ...snapshot);
+    replaceDeviceRecord(provisionedDevices, input.deviceId, snapshot);
     saveProvisionedDevices();
     throw error;
   }
@@ -2680,6 +2915,10 @@ function pairJobView(job: PairJob): JsonRecord {
 
 function cleanupPairJobs(): void {
   cleanupJobs(pairJobs);
+  const cutoff = Date.now() - 60 * 60 * 1000;
+  for (const [id, job] of guidedJobs) {
+    if (job.finished_at && Date.parse(job.finished_at) < cutoff) guidedJobs.delete(id);
+  }
 }
 
 function cleanupJobs(jobs: Map<string, PairJob>): void {
@@ -3205,15 +3444,24 @@ function sshInputForMaintenance(body: unknown): PairInput {
   return sshInput;
 }
 
-function parseFtpConnectorInput(body: unknown): FtpConnectorInput {
-  const data = body && typeof body === "object" ? body as JsonRecord : {};
-  const targetHost = safeFtpHost(stringValue(data.target_host) || config.ftpConnector.host);
-  if (!targetHost) throw new RequestError(400, "FRAME Photo FTP external host/IP is required.");
-  const sshInput = sshInputForMaintenance(body);
+function parseFtpConnectorInput(body: unknown, paired?: PairInput): FtpConnectorInput {
+  const data = objectValue(body);
+  if (!data) throw new RequestError(400, "Photo settings are required.");
+  const sshInput = paired || sshInputForMaintenance(data);
+  // Existing maintenance clients omitted mode when configuring direct FTP.
+  const mode = data.transfer_mode ?? (paired ? "chunked_https" : "direct_ftp");
+  if (mode !== "chunked_https" && mode !== "direct_ftp") throw new RequestError(400, "Choose Chunked Relay or Direct FTP.");
+  const targetHost = mode === "direct_ftp" ? safeFtpHost(stringValue(data.target_host) || config.ftpConnector.host) : "";
+  const chunkSettings: JsonRecord = {};
+  for (const key of ["chunk_size_bytes", "chunk_parallel_uploads", "chunk_upload_kbps"]) {
+    if (mode === "chunked_https" && data[key] !== undefined) {
+      validateCommandArgs("photo_transport_config_set", { [key]: data[key] });
+      chunkSettings[key] = Number(data[key]);
+    }
+  }
   return {
-    ...sshInput,
-    targetHost,
-    targetPort: requestPort(data.target_port ?? config.ftpConnector.port, "FRAME Photo FTP port"),
+    ...sshInput, transferMode: mode, chunkSettings, targetHost,
+    targetPort: mode === "direct_ftp" ? requestPort(data.target_port ?? config.ftpConnector.port, "FRAME Photo FTP port") : config.ftpConnector.port,
     cameraUsername: data.camera_username === undefined ? "" : safeFtpUsername(requiredString(data.camera_username, "Camera FTP username")),
     cameraPassword: safeFtpPassword(stringValue(data.camera_password) || ""),
   };
@@ -3226,6 +3474,27 @@ function parseAgentRemoveInput(body: unknown): PairInput & { purge: boolean } {
     purge: data.purge === true,
   };
 }
+
+// These functions run inside shell conditionals where set -e is suppressed.
+// Once a unit is written, a failed activation must trigger recovery.
+const serviceSetup = `
+service_failed() { echo service_activation_failed >&2; exit 48; }
+activate_system_service() {
+  sudo_run systemctl daemon-reload &&
+    sudo_run systemctl enable "$1" >/dev/null &&
+    sudo_run systemctl restart "$1" || service_failed
+  if systemctl --user is-enabled --quiet "$1" 2>/dev/null; then
+    systemctl --user disable --now "$1" || service_failed
+  fi
+}
+clear_fallback_cron() {
+  command -v crontab >/dev/null 2>&1 || return 0
+  old_tab="$(crontab -l 2>/dev/null)" || return 0
+  if printf '%s\\n' "$old_tab" | grep -Fq "$1"; then
+    printf '%s\\n' "$old_tab" | grep -vF "$1" | crontab - || service_failed
+  fi
+}
+`;
 
 async function installAgent(input: PairInput, device: ProvisionedDevice): Promise<void> {
   assertAgentInstallReady();
@@ -3259,6 +3528,8 @@ async function installAgent(input: PairInput, device: ProvisionedDevice): Promis
   const pkg = JSON.stringify({ type: "module", dependencies: { ws: "8.21.1" } }, null, 2);
   const script = `set -eu
 umask 077
+${installLockScript}
+${serviceSetup}
 sudo_password_b64='${sudoPasswordB64}'
 agent_user="$(id -un)"
 home_dir="$(cd "$HOME" && pwd)"
@@ -3322,11 +3593,8 @@ restart_existing_photo_agent() {
   if [ ! -f "$photo_dir/photo-agent.py" ]; then return 0; fi
   python_bin="$(command -v python3 || true)"
   if [ -z "$python_bin" ]; then return 1; fi
-  if [ -f "$photo_dir/photo-agent.pid" ]; then
-    kill "$(cat "$photo_dir/photo-agent.pid")" 2>/dev/null || true
-  fi
   pkill -f "$photo_dir/photo-agent.py" 2>/dev/null || true
-  ( cd "$photo_dir"; set -a; . "$photo_dir/photo-agent.env"; set +a; nohup "$python_bin" "$photo_dir/photo-agent.py" >> "$photo_dir/photo-agent.log" 2>&1 & echo $! > "$photo_dir/photo-agent.pid" )
+  ( cd "$photo_dir"; set -a; . "$photo_dir/photo-agent.env"; set +a; nohup "$python_bin" "$photo_dir/photo-agent.py" </dev/null >> "$photo_dir/photo-agent.log" 2>&1 9>&- & echo $! > "$photo_dir/photo-agent.pid" )
 }
 refresh_photo_agent_upload_credentials
 node_bin="$(command -v node || command -v nodejs || true)"
@@ -3354,14 +3622,15 @@ if ! "$node_bin" --check "$agent_dir/belabox-agent.mjs" >/dev/null; then
   exit 46
 fi
 start_agent_background() {
-  ( cd "$agent_dir"; set -a; . "$agent_dir/agent.env"; set +a; nohup "$node_bin" "$agent_dir/belabox-agent.mjs" >> "$agent_dir/agent.log" 2>&1 & echo $! > "$agent_dir/agent.pid" )
+  ( cd "$agent_dir"; set -a; . "$agent_dir/agent.env"; set +a; nohup "$node_bin" "$agent_dir/belabox-agent.mjs" </dev/null >> "$agent_dir/agent.log" 2>&1 9>&- & echo $! > "$agent_dir/agent.pid" )
 }
 install_crontab_fallback() {
   if command -v crontab >/dev/null 2>&1; then
-    (crontab -l 2>/dev/null | grep -v 'frame-belabox-agent'; printf '@reboot cd %s && set -a && . %s/agent.env && set +a && %s %s/belabox-agent.mjs >> %s/agent.log 2>&1\\n' "$agent_dir" "$agent_dir" "$node_bin" "$agent_dir" "$agent_dir") | crontab - || true
+    (crontab -l 2>/dev/null | grep -vF "$agent_dir/belabox-agent.mjs"; printf '@reboot cd %s && set -a && . %s/agent.env && set +a && %s %s/belabox-agent.mjs >> %s/agent.log 2>&1\\n' "$agent_dir" "$agent_dir" "$node_bin" "$agent_dir" "$agent_dir") | crontab - || true
   fi
 }
 install_system_service() {
+  systemctl show -p Version >/dev/null 2>&1 || return 1
   service_file="$(mktemp)"
   cat > "$service_file" <<FRAME_SYSTEM_SERVICE_EOF
 [Unit]
@@ -3369,23 +3638,19 @@ Description=FRAME Belabox Agent
 After=network-online.target
 
 [Service]
-Type=forking
+Type=simple
 User=$agent_user
 WorkingDirectory=$agent_dir
-PIDFile=$agent_dir/agent.pid
-ExecStart=/bin/sh -lc 'set -a && . ./agent.env && set +a && nohup $node_bin ./belabox-agent.mjs >> ./agent.log 2>&1 & echo \\$! > ./agent.pid'
-ExecStop=/bin/sh -lc 'test -f $agent_dir/agent.pid && kill \\$(cat $agent_dir/agent.pid) 2>/dev/null || true'
-Restart=on-failure
+ExecStart=/bin/sh -c 'set -a && . ./agent.env && exec $node_bin ./belabox-agent.mjs >> ./agent.log 2>&1'
+Restart=always
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 FRAME_SYSTEM_SERVICE_EOF
   if sudo_run install -m 0644 "$service_file" /etc/systemd/system/frame-belabox-agent.service; then
-    sudo_run systemctl daemon-reload
-    sudo_run systemctl enable frame-belabox-agent.service >/dev/null
-    sudo_run systemctl restart frame-belabox-agent.service
     rm -f "$service_file"
+    activate_system_service frame-belabox-agent.service
     return 0
   fi
   rm -f "$service_file"
@@ -3395,7 +3660,7 @@ sudo_run systemctl stop frame-belabox-agent.service >/dev/null 2>&1 || true
 if command -v systemctl >/dev/null 2>&1; then systemctl --user stop frame-belabox-agent.service >/dev/null 2>&1 || true; fi
 pkill -f "$agent_dir/belabox-agent.mjs" 2>/dev/null || true
 if install_system_service; then
-  :
+  clear_fallback_cron "$agent_dir/belabox-agent.mjs"
 elif command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1; then
   sudo_run loginctl enable-linger "$agent_user" >/dev/null 2>&1 || true
   mkdir -p "$HOME/.config/systemd/user"
@@ -3405,21 +3670,18 @@ Description=FRAME Belabox Agent
 After=network-online.target
 
 [Service]
-Type=forking
+Type=simple
 WorkingDirectory=%h/.frame-belabox-agent
-PIDFile=%h/.frame-belabox-agent/agent.pid
-ExecStart=/bin/sh -lc 'set -a && . ./agent.env && set +a && nohup $node_bin ./belabox-agent.mjs >> ./agent.log 2>&1 & echo \\$! > ./agent.pid'
-ExecStop=/bin/sh -lc 'test -f %h/.frame-belabox-agent/agent.pid && kill \\$(cat %h/.frame-belabox-agent/agent.pid) 2>/dev/null || true'
-Restart=on-failure
+ExecStart=/bin/sh -c 'set -a && . ./agent.env && exec $node_bin ./belabox-agent.mjs >> ./agent.log 2>&1'
+Restart=always
 RestartSec=5
 
 [Install]
 WantedBy=default.target
 FRAME_SERVICE_EOF
   systemctl --user daemon-reload
-  systemctl --user enable frame-belabox-agent.service >/dev/null
-  install_crontab_fallback
-  start_agent_background
+  systemctl --user enable --now frame-belabox-agent.service >/dev/null || service_failed
+  clear_fallback_cron "$agent_dir/belabox-agent.mjs"
 else
   install_crontab_fallback
   start_agent_background
@@ -3507,11 +3769,28 @@ async function runFtpConnectorJob(jobId: string, input: FtpConnectorInput): Prom
     assertAgentInstallReady();
     updatePairJob(job, "Validating SSH access");
     await runPairSsh(input, ["printf frame-belabox-ok"], "", 10000);
-    updatePairJob(job, "Refreshing Belabox agent");
-    const record = upsertProvisionedDevice(input.deviceId, false, true, input.host);
-    await installAgent(input, record);
+    const inspection = await inspectAgent(input);
+    if (!inspection.installed || inspection.installed_device_id !== input.deviceId || !isProvisionedDevice(input.deviceId)) {
+      throw new Error("Check the device and install or repair its core agent before setting up Photo Transfer.");
+    }
+    await checkPhotoRequirements(input);
+    updatePairJob(job, "Backing up Photo Agent settings");
+    const password = b64(input.password);
+    await runRecoveryScript(input, snapshotScript(jobId, "photo", password), "frame-snapshot-ready");
+    const previous = ftpConnectors.find(c => c.device_id === input.deviceId);
     updatePairJob(job, "Installing Photo Agent");
-    const result = await installFtpConnector(input);
+    let result: JsonRecord;
+    try {
+      result = await installFtpConnector(input);
+    } catch (error) {
+      updatePairJob(job, "Restoring Photo Agent settings");
+      await runRecoveryScript(input, restoreScript(jobId, "photo", password), "frame-restored");
+      replaceDeviceRecord(ftpConnectors, input.deviceId, previous);
+      saveFtpConnectors();
+      await runRecoveryScript(input, cleanupScript(jobId), "frame-snapshot-cleaned");
+      throw error;
+    }
+    await runRecoveryScript(input, cleanupScript(jobId), "frame-snapshot-cleaned");
     job.status = "success";
     job.result = result;
     updatePairJob(job, "Photo Agent installed");
@@ -3525,16 +3804,34 @@ async function runFtpConnectorJob(jobId: string, input: FtpConnectorInput): Prom
   }
 }
 
-async function installFtpConnector(input: FtpConnectorInput): Promise<JsonRecord> {
-  if (!ftpConnectorTargetReady(input)) {
-    throw new RequestError(400, "FRAME Photo FTP target is not configured. Check PHOTO_FTP_PASSIVE_HOST, PHOTO_FTP_USERNAME, and PHOTO_FTP_PASSWORD.");
+async function checkPhotoRequirements(input: FtpConnectorInput) {
+  if (input.transferMode === "direct_ftp") {
+    if (!ftpConnectorTargetReady(input)) throw new RequestError(400, "Direct FTP needs a FRAME FTP host and login. Configure Photo FTP or use Chunked Relay.");
+    return;
   }
-  const device = provisionedDevices.find((record) => record.device_id === input.deviceId) || upsertProvisionedDevice(input.deviceId, false, true, input.host);
-  const record = upsertFtpConnector(input.deviceId, input);
+  if (!config.photoUpload.serviceToken || !config.chunkUpload.publicUrl.startsWith("https://")) {
+    throw new RequestError(400, "Chunked Relay needs a Hybrid HTTPS address and FRAME Photo Upload credentials.");
+  }
+  try {
+    const res = await fetch(`${config.photoUpload.apiUrl}/healthz`, { signal: AbortSignal.timeout(config.requestTimeoutMs) });
+    if (!res.ok || objectValue(await res.json())?.ok !== true) throw new Error();
+  } catch {
+    throw new RequestError(503, "FRAME Photo Upload is unavailable. Enable Browser Photo Upload and check its service, then retry or skip Photo Transfer.");
+  }
+}
+
+async function installFtpConnector(input: FtpConnectorInput): Promise<JsonRecord> {
+  const device = provisionedDevices.find((device) => device.device_id === input.deviceId);
+  if (!device) throw new RequestError(409, "Pair the core agent first.");
+  const record = connectorForInstall(input.deviceId, input);
+  const direct = input.transferMode === "direct_ftp";
+  const preferences = { ...input.chunkSettings, transfer_mode: input.transferMode, chunk_upload_url: config.chunkUpload.publicUrl };
   const connector = readFileSync(path.join(process.cwd(), "agent", "photo-agent.py"), "utf8");
   const sudoPasswordB64 = input.password ? Buffer.from(input.password, "utf8").toString("base64") : "";
   const script = `set -eu
 umask 077
+${installLockScript}
+${serviceSetup}
 sudo_password_b64='${sudoPasswordB64}'
 agent_user="$(id -un)"
 home_dir="$(cd "$HOME" && pwd)"
@@ -3554,8 +3851,8 @@ FRAME_PHOTO_AGENT_EOF
   printf 'BELABOX_DEVICE_ID=%s\\n' "$(decode '${b64(input.deviceId)}')"
   printf 'FRAME_FTP_HOST=%s\\n' "$(decode '${b64(input.targetHost)}')"
   printf 'FRAME_FTP_PORT=%s\\n' '${input.targetPort}'
-  printf 'FRAME_FTP_USERNAME=%s\\n' "$(decode '${b64(config.ftpConnector.username)}')"
-  printf 'FRAME_FTP_PASSWORD=%s\\n' "$(decode '${b64(config.ftpConnector.password)}')"
+  printf 'FRAME_FTP_USERNAME_B64=%s\\n' '${direct ? b64(config.ftpConnector.username) : ""}'
+  printf 'FRAME_FTP_PASSWORD_B64=%s\\n' '${direct ? b64(config.ftpConnector.password) : ""}'
   printf 'FRAME_FTP_REMOTE_DIR=%s\\n' "$(decode '${b64(config.ftpConnector.remoteDir)}')"
   printf 'FRAME_FTP_UPLOAD_DIR=%s\\n' "$upload_dir"
   printf 'FRAME_FTP_READY_DIR=%s\\n' "$ready_dir"
@@ -3565,14 +3862,14 @@ FRAME_PHOTO_AGENT_EOF
   printf 'FRAME_FTP_STATUS_PATH=%s\\n' "$connector_dir/status.json"
   printf 'FRAME_PHOTO_CONFIG_PATH=%s\\n' "$agent_dir/photo-config.json"
   printf 'FRAME_EGRESS_STATUS_PATH=%s\\n' "$agent_dir/egress.json"
-  printf 'FRAME_PHOTO_TRANSFER_MODE=direct_ftp\\n'
+  printf 'FRAME_PHOTO_TRANSFER_MODE=%s\\n' '${input.transferMode}'
   printf 'FRAME_CHUNK_UPLOAD_URL=%s\\n' "$(decode '${b64(config.chunkUpload.publicUrl)}')"
   printf 'FRAME_CHUNK_UPLOAD_TOKEN=%s\\n' "$(decode '${b64(device.upload_token)}')"
   printf 'FRAME_CHUNK_SIZE_BYTES=%s\\n' '${config.chunkUpload.chunkSizeBytes}'
   printf 'FRAME_CHUNK_PARALLEL_UPLOADS=%s\\n' '${config.chunkUpload.parallelUploads}'
   printf 'FRAME_CHUNK_UPLOAD_KBPS=%s\\n' '${config.chunkUpload.uploadKbps}'
   printf 'FRAME_CAMERA_FTP_USERNAME=%s\\n' "$(decode '${b64(record.camera_username)}')"
-  printf 'FRAME_CAMERA_FTP_PASSWORD=%s\\n' "$(decode '${b64(record.camera_password)}')"
+  printf 'FRAME_CAMERA_FTP_PASSWORD_B64=%s\\n' '${b64(record.camera_password)}'
   printf 'FRAME_CAMERA_FTP_HOST=0.0.0.0\\n'
   printf 'FRAME_CAMERA_FTP_PORT=%s\\n' '${config.ftpConnector.cameraPort}'
 } > "$connector_dir/photo-agent.env"
@@ -3621,14 +3918,32 @@ PY
   then return 0; fi
   ensure_imagemagick
 }
+test_chunk_relay() {
+  set -a; . "$connector_dir/photo-agent.env"; set +a
+  "$python_bin" - <<'PY'
+import http.client, os, urllib.parse
+target = urllib.parse.urlsplit(os.environ["FRAME_CHUNK_UPLOAD_URL"])
+assert target.scheme == "https" and target.path.rstrip("/").endswith("/api/transfers")
+probe = target.path.rstrip("/")[:-len("/api/transfers")] + "/api/diagnostics/speed-test?bytes=0"
+conn = http.client.HTTPSConnection(target.hostname, target.port, timeout=15)
+conn.request("GET", probe, headers={
+    "Authorization": "Bearer " + os.environ["FRAME_CHUNK_UPLOAD_TOKEN"],
+    "X-Belabox-Device-Id": os.environ["BELABOX_DEVICE_ID"],
+})
+response = conn.getresponse()
+if response.status != 200 or response.getheader("Content-Type") != "application/octet-stream":
+    raise RuntimeError("FRAME did not accept the relay check")
+conn.close()
+PY
+}
 test_frame_ftp() {
   set -a; . "$connector_dir/photo-agent.env"; set +a
   "$python_bin" - <<'PY'
-import ftplib, io, os, time
+import base64, ftplib, io, os, time
 name = f".frame-belabox-connector-test-{int(time.time())}.tmp"
 with ftplib.FTP() as ftp:
     ftp.connect(os.environ["FRAME_FTP_HOST"], int(os.environ["FRAME_FTP_PORT"]), timeout=20)
-    ftp.login(os.environ["FRAME_FTP_USERNAME"], os.environ["FRAME_FTP_PASSWORD"])
+    ftp.login(base64.b64decode(os.environ["FRAME_FTP_USERNAME_B64"]).decode(), base64.b64decode(os.environ["FRAME_FTP_PASSWORD_B64"]).decode())
     ftp.set_pasv(True)
     remote_dir = os.environ.get("FRAME_FTP_REMOTE_DIR", "/")
     if remote_dir and remote_dir != "/":
@@ -3644,11 +3959,11 @@ test_local_ftp() {
   set -a; . "$connector_dir/photo-agent.env"; set +a
   for _ in $(seq 1 30); do
     if "$python_bin" - <<'PY' >/dev/null 2>&1
-import ftplib, io, os, time
+import base64, ftplib, io, os, time
 name = f".frame-belabox-local-test-{int(time.time())}.tmp"
 with ftplib.FTP() as ftp:
     ftp.connect("127.0.0.1", int(os.environ["FRAME_CAMERA_FTP_PORT"]), timeout=3)
-    ftp.login(os.environ["FRAME_CAMERA_FTP_USERNAME"], os.environ["FRAME_CAMERA_FTP_PASSWORD"])
+    ftp.login(os.environ["FRAME_CAMERA_FTP_USERNAME"], base64.b64decode(os.environ["FRAME_CAMERA_FTP_PASSWORD_B64"]).decode())
     ftp.storbinary(f"STOR {name}", io.BytesIO(b"frame-belabox-local-test"))
     try:
         ftp.delete(name)
@@ -3661,14 +3976,15 @@ PY
   return 1
 }
 start_connector_background() {
-  ( cd "$connector_dir"; set -a; . "$connector_dir/photo-agent.env"; set +a; nohup "$python_bin" "$connector_dir/photo-agent.py" >> "$connector_dir/photo-agent.log" 2>&1 & echo $! > "$connector_dir/photo-agent.pid" )
+  ( cd "$connector_dir"; set -a; . "$connector_dir/photo-agent.env"; set +a; nohup "$python_bin" "$connector_dir/photo-agent.py" </dev/null >> "$connector_dir/photo-agent.log" 2>&1 9>&- & echo $! > "$connector_dir/photo-agent.pid" )
 }
 install_crontab_fallback() {
   if command -v crontab >/dev/null 2>&1; then
-    (crontab -l 2>/dev/null | grep -v 'frame-belabox-ftp-connector\\|frame-belabox-photo-agent'; printf '@reboot cd %s && set -a && . %s/photo-agent.env && set +a && %s %s/photo-agent.py >> %s/photo-agent.log 2>&1\\n' "$connector_dir" "$connector_dir" "$python_bin" "$connector_dir" "$connector_dir") | crontab - || true
+    (crontab -l 2>/dev/null | grep -vF "$connector_dir/photo-agent.py" | grep -vF "$agent_dir/ftp-connector/ftp-connector.py"; printf '@reboot cd %s && set -a && . %s/photo-agent.env && set +a && %s %s/photo-agent.py >> %s/photo-agent.log 2>&1\\n' "$connector_dir" "$connector_dir" "$python_bin" "$connector_dir" "$connector_dir") | crontab - || true
   fi
 }
 install_system_service() {
+  systemctl show -p Version >/dev/null 2>&1 || return 1
   service_file="$(mktemp)"
   cat > "$service_file" <<FRAME_PHOTO_AGENT_SERVICE_EOF
 [Unit]
@@ -3690,15 +4006,20 @@ RestartSec=5
 WantedBy=multi-user.target
 FRAME_PHOTO_AGENT_SERVICE_EOF
   if sudo_run install -m 0644 "$service_file" /etc/systemd/system/frame-belabox-photo-agent.service; then
-    sudo_run systemctl daemon-reload
-    sudo_run systemctl enable frame-belabox-photo-agent.service >/dev/null
-    sudo_run systemctl restart frame-belabox-photo-agent.service
     rm -f "$service_file"
+    activate_system_service frame-belabox-photo-agent.service
     return 0
   fi
   rm -f "$service_file"
   return 1
 }
+ensure_pyftpdlib || { echo "pyftpdlib_install_failed" >&2; exit 43; }
+ensure_image_processor
+if [ "${input.transferMode}" = direct_ftp ]; then
+  test_frame_ftp || { echo "frame_ftp_test_failed" >&2; exit 44; }
+else
+  test_chunk_relay || { echo "chunk_relay_test_failed" >&2; exit 44; }
+fi
 sudo_run systemctl disable --now frame-belabox-ftp-connector.service >/dev/null 2>&1 || true
 sudo_run systemctl stop frame-belabox-photo-agent.service >/dev/null 2>&1 || true
 sudo_run rm -f /etc/systemd/system/frame-belabox-ftp-connector.service >/dev/null 2>&1 || true
@@ -3707,12 +4028,21 @@ if command -v systemctl >/dev/null 2>&1; then systemctl --user stop frame-belabo
 rm -f "$HOME/.config/systemd/user/frame-belabox-ftp-connector.service"
 pkill -f "$agent_dir/ftp-connector/ftp-connector.py" 2>/dev/null || true
 pkill -f "$connector_dir/photo-agent.py" 2>/dev/null || true
-if [ -d "$agent_dir/ftp-connector" ]; then mv "$agent_dir/ftp-connector" "$agent_dir/ftp-connector.removed-$(date +%Y%m%d%H%M%S)" 2>/dev/null || true; fi
-ensure_pyftpdlib || { echo "pyftpdlib_install_failed" >&2; exit 43; }
-ensure_image_processor
-test_frame_ftp || { echo "frame_ftp_test_failed" >&2; exit 44; }
+"$python_bin" - "$agent_dir/photo-config.json" <<'PY'
+import base64, json, os, sys, tempfile
+path = sys.argv[1]
+options = {}
+if os.path.exists(path):
+    with open(path, encoding="utf-8") as handle:
+        options = json.load(handle)
+options.update(json.loads(base64.b64decode("${b64(JSON.stringify(preferences))}")))
+with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(path), delete=False) as handle:
+    json.dump(options, handle)
+os.replace(handle.name, path)
+PY
 if install_system_service; then
-  :
+  clear_fallback_cron "$connector_dir/photo-agent.py"
+  clear_fallback_cron "$agent_dir/ftp-connector/ftp-connector.py"
 elif command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1; then
   sudo_run loginctl enable-linger "$agent_user" >/dev/null 2>&1 || true
   mkdir -p "$HOME/.config/systemd/user"
@@ -3733,9 +4063,9 @@ RestartSec=5
 WantedBy=default.target
 FRAME_PHOTO_AGENT_USER_SERVICE_EOF
   systemctl --user daemon-reload
-  systemctl --user enable frame-belabox-photo-agent.service >/dev/null
-  install_crontab_fallback
-  start_connector_background
+  systemctl --user enable --now frame-belabox-photo-agent.service >/dev/null || service_failed
+  clear_fallback_cron "$connector_dir/photo-agent.py"
+  clear_fallback_cron "$agent_dir/ftp-connector/ftp-connector.py"
 else
   install_crontab_fallback
   start_connector_background
@@ -3745,8 +4075,11 @@ printf frame-belabox-photo-agent-installed
 `;
   const result = await runPairSsh(input, ["sh", "-s"], script, 300000);
   if (!result.stdout.includes("frame-belabox-photo-agent-installed")) throw new RequestError(502, "Photo Agent install did not complete.");
+  replaceDeviceRecord(ftpConnectors, input.deviceId, record);
+  saveFtpConnectors();
   return {
     installed: true,
+    transfer_mode: input.transferMode,
     camera_ftp_username: record.camera_username,
     camera_ftp_password: record.camera_password,
     camera_ftp_port: config.ftpConnector.cameraPort,
@@ -3796,8 +4129,9 @@ async function runProcess(file: string, args: string[], stdin: string, timeoutMs
       child.kill("SIGKILL");
       reject(new RequestError(504, "SSH operation timed out."));
     }, timeoutMs);
-    child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8").slice(0, 128 * 1024); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8").slice(0, 128 * 1024); });
+    child.stdout.on("data", (chunk) => { stdout = (stdout + chunk.toString("utf8")).slice(-128 * 1024); });
+    child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString("utf8")).slice(-128 * 1024); });
+    child.stdin.on("error", () => { /* SSH can reject the connection before reading stdin. Use its exit status. */ });
     child.on("error", (error) => {
       clearTimeout(timer);
       reject(new RequestError(502, `SSH operation failed: ${error.message}`));
@@ -3805,7 +4139,7 @@ async function runProcess(file: string, args: string[], stdin: string, timeoutMs
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code === 0) resolve({ stdout, stderr });
-      else reject(new RequestError(502, sanitizeLogLine(stderr || stdout || `SSH exited with code ${code}`).slice(0, 500)));
+      else reject(new RequestError(502, installFailure(stderr || stdout, code)));
     });
     child.stdin.end(stdin);
   });
@@ -4309,13 +4643,40 @@ function sanitizeLogLine(value: string): string {
     .slice(0, 1000);
 }
 
+function installFailure(output: string, code: number | null): string {
+  // Use the exit marker and final exception, never display SSH scripts, secrets
+  // or the opening lines of a Python traceback in the installation checklist.
+  const reason = output.slice(-4096);
+  if (/camera_ftp_test_failed/.test(reason)) return "camera_ftp_test_failed";
+  if (/chunk_relay_test_failed/.test(reason)) return "The BELABOX could not reach the authenticated Chunked Relay. Check internet access and the FRAME Hybrid tunnel.";
+  if (/frame_ftp_test_failed/.test(reason)) {
+    if (/530 |Login authentication failed/i.test(reason)) return "frame_ftp_auth_failed";
+    const detail = /Connection refused|timed out|No route to host|Network is unreachable|Name or service not known|Temporary failure in name resolution/i.exec(reason);
+    return "frame_ftp_test_failed" + (detail ? " " + detail[0] : "");
+  }
+  if (/pyftpdlib_install_failed|python3_required/.test(reason)) return /python3_required/.test(reason) ? "python3_required" : "pyftpdlib_install_failed";
+  if (/node_and_npm_required|agent_runtime_syntax_check_failed/.test(reason)) return "Check that Node.js and npm are installed and compatible with the agent. Setup needs internet access and sudo to install them.";
+  if (/ssh_enable_on_boot_failed/.test(reason)) return "Could not enable SSH on boot. Check sudo permissions or leave this option off.";
+  if (/photo_agent_credential_restart_failed/.test(reason)) return "The existing Photo Agent could not restart after its login was refreshed.";
+  if (/service_activation_failed/.test(reason)) return "Could not enable or start the FRAME service. Check systemd and sudo permissions on the BELABOX.";
+  if (/install_still_running/.test(reason)) return "An earlier installation is still running on the BELABOX. Wait for it to finish.";
+  if (/unsafe_agent|unsafe_install|cannot_read_crontab|incomplete_install_snapshot/.test(reason)) return "Could not safely back up the existing installation. Check the FRAME agent folder and permissions.";
+  if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(reason)) return "The BELABOX SSH identity changed. Verify the device and its host key before retrying.";
+  if (/Permission denied|authentication failed/i.test(reason) || code === 5) return "SSH access was denied. Check your SSH username, password and permissions.";
+  if (/Connection refused|timed out|No route to host|Could not resolve hostname|Network is unreachable/i.test(reason)) return "Could not reach SSH. Check the BELABOX address, SSH port and whether its SSH server is running.";
+  if (/No space left on device/i.test(reason)) return "The BELABOX ran out of storage. Free up space before retrying.";
+  if (/npm (err|error)/i.test(reason)) return "Could not install the agent's npm dependencies. Check the BELABOX internet connection and Node.js version.";
+  return `The BELABOX command failed (exit ${code ?? "unknown"}). Check SSH access, installation permissions and internet connectivity.`;
+}
+
 function friendlyFtpConnectorError(message: string, input?: Pick<FtpConnectorInput, "targetHost" | "targetPort">): string {
   const text = sanitizeLogLine(message);
   if (/530 Login authentication failed|frame_ftp_auth_failed/i.test(text)) {
     return "FRAME Photo FTP rejected the configured username/password. Recreate frame-photo-ftp after .env credential changes or verify PHOTO_FTP_USERNAME and PHOTO_FTP_PASSWORD.";
   }
-  if (/frame_ftp_test_failed|Connection refused|timed out|No route to host|Network is unreachable/i.test(text)) {
-    return `Belabox could not complete the FRAME Photo FTP test. Check that ${input?.targetHost || config.ftpConnector.host || "the configured host"}:${input?.targetPort || config.ftpConnector.port} is reachable from the Belabox and that Photo FTP is healthy.`;
+  if (/frame_ftp_test_failed/i.test(text)) {
+    const reason = text.replace("frame_ftp_test_failed", "").trim();
+    return `Direct FTP test failed${reason ? " (" + reason + ")" : ""}. Check that ${input?.targetHost || config.ftpConnector.host || "the configured host"}:${input?.targetPort || config.ftpConnector.port} is reachable from the BELABOX and that Photo FTP is running.`;
   }
   if (/node_and_npm_required/i.test(text)) {
     return "Belabox needs node and npm for the FRAME agent. Install them manually or provide sudo-capable SSH credentials so setup can install nodejs/npm.";

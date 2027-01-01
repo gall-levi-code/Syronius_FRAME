@@ -19,6 +19,16 @@ const STATE_FILES = ["stack-config.json", "effective-public-prefixes.json", "clo
 const RETIRED_BRIDGE = "frame-audio-bridge";
 const RECOVERABLE_SERVICES = new Set([...FRAME_IMAGE_SERVICES, RETIRED_BRIDGE, "frame-edge", "frame-docker-proxy", "frame-public-gateway", "frame-tunnel"]);
 
+// The launcher can run these helpers against a separate, temporary config directory.
+// Use the source being deployed, not the launcher's package or a service's npm version.
+export async function stackVersion() {
+  const manifest = await optionalFile(new URL("../package.json", import.meta.url));
+  const version = manifest && JSON.parse(manifest).version;
+  const commit = (await optionalFile(new URL(`../${SOURCE_COMMIT_FILE}`, import.meta.url)))?.trim();
+  const label = typeof version === "string" && /^\d+\.\d+\.\d+[\w.+-]*$/.test(version) ? `v${version}` : "development";
+  return commit && /^[a-f0-9]{40}$/.test(commit) ? `${label}+${commit.slice(0, 12)}` : label;
+}
+
 export function validateReleaseManifest(value, { allowRetiredBridge = false } = {}) {
   if (!value || value.schema_version !== 1 || typeof value.commit !== "string" || !/^[0-9a-f]{40}$/.test(value.commit)
     || !SUPPORTED_RELEASE_PLATFORMS.includes(value.platform) || !value.images || typeof value.images !== "object" || Array.isArray(value.images)) {

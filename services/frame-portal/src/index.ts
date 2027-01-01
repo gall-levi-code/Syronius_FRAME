@@ -1,5 +1,6 @@
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config";
 import { DockerClient } from "./dockerClient";
@@ -20,6 +21,8 @@ const statusCollector = new StatusCollector(appConfig, dockerClient);
 const app = express();
 const publicDir = path.resolve(process.cwd(), "public");
 const themeApiPaths = ["/api/theme", "/api/portal/theme"];
+const frameVersion = process.env.FRAME_VERSION || (existsSync(path.resolve(__dirname, "../../../package.json"))
+  ? `v${require("../../../package.json").version}` : "development");
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "64kb" }));
@@ -39,7 +42,7 @@ app.get("/healthz", (_request, response) => {
 app.get(themeApiPaths, async (_request, response, next) => {
   try {
     response.setHeader("Cache-Control", "no-store");
-    response.json({ theme: await readTheme(appConfig.themeConfigPath) });
+    response.json({ theme: await readTheme(appConfig.themeConfigPath), frame_version: frameVersion });
   } catch (error) {
     next(error);
   }
